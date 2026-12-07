@@ -7,6 +7,8 @@
 
   <!-- Telegram Web App SDK -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="./cloud-config.js"></script>
+  <script src="./liftlab-cloud-client.js"></script>
 
   <!-- Внешние библиотеки -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -775,6 +777,7 @@
           <p style="font-size:.72rem;color:var(--text-muted);line-height:1.4;margin-bottom:9px;">Сохраните резервную копию в формате JSON через системное меню iOS «Сохранить в Файлы».</p>
           <button class="btn-success" style="margin-bottom:7px;" onclick="exportBackup()">⬇️ Сохранить резервную копию</button>
           <button class="btn-step" onclick="document.getElementById('backup-file-input').click()">⬆️ Восстановить из файла</button>
+          <button class="btn-step" style="margin-top:7px;" onclick="syncLiftLabCloud()">☁️ Синхронизировать с облаком</button>
           <input id="backup-file-input" type="file" accept=".json,application/json,text/plain" style="display:none" onchange="importBackupFromFile(this)">
           <div id="backup-status" role="status" style="font-size:.7rem;color:var(--text-muted);margin-top:7px;"></div>
         </div>
@@ -1202,7 +1205,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.53";
+    const APP_VERSION = "v1.0.54";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -3719,6 +3722,35 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
       setBackupStatus('Резервная копия сохранена.');
       triggerHaptic();
+    }
+
+    async function syncLiftLabCloud() {
+      const status = document.getElementById('backup-status');
+      const button = document.querySelector('#settings-pane-backup button[onclick="syncLiftLabCloud()"]');
+      if (!dataReady || dataLoadFailed) {
+        setBackupStatus('Сначала дождитесь загрузки и проверки локальных данных.', true);
+        return;
+      }
+      if (!window.LiftLabCloudSync || typeof window.LiftLabCloudSync.sync !== 'function') {
+        setBackupStatus('Модуль облачной синхронизации не загружен.', true);
+        return;
+      }
+      if (button) { button.disabled = true; button.textContent = 'Синхронизация…'; }
+      try {
+        const result = await window.LiftLabCloudSync.sync();
+        if (result && result.conflict) {
+          setBackupStatus('Обнаружен конфликт изменений (' + (result.keys || []).length + '). Данные не перезаписаны. Не запускайте синхронизацию повторно до разбора конфликта.', true);
+          return;
+        }
+        setBackupStatus('Синхронизация завершена. Обновляю приложение…');
+        if (tg && tg.showAlert) tg.showAlert('Облачная синхронизация завершена. Приложение перезагрузится.');
+        setTimeout(() => location.reload(), 700);
+      } catch (error) {
+        console.error('Lift Lab cloud sync failed:', error);
+        setBackupStatus('Синхронизация не выполнена: ' + String(error.message || error) + '. Локальные данные не удалялись.', true);
+      } finally {
+        if (button) { button.disabled = false; button.textContent = '☁️ Синхронизировать с облаком'; }
+      }
     }
 
     function exportBackup() {

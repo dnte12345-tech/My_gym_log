@@ -1,6 +1,6 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.53';
+const CACHE_NAME = 'lift-lab-cache-v1.0.54';
 const CACHE_PREFIX = 'lift-lab-cache-';
-const CORE_ASSETS = ['./', './index.html'];
+const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js'];
 const OPTIONAL_ASSETS = [
   'https://telegram.org/js/telegram-web-app.js',
   'https://cdn.jsdelivr.net/npm/chart.js',
