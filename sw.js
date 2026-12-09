@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.54-diag1';
+const CACHE_NAME = 'lift-lab-cache-v1.0.54-hmacfix2';
 const CACHE_PREFIX = 'lift-lab-cache-';
 const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js'];
 const OPTIONAL_ASSETS = [
