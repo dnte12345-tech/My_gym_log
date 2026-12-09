@@ -489,6 +489,40 @@
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_workout { background: rgba(34,197,94,.34) !important; color:#22c55e !important; border:1px solid rgba(34,197,94,.72) !important; }
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_nutrition { background: rgba(56,189,248,.34) !important; color:#38bdf8 !important; border:1px solid rgba(56,189,248,.72) !important; }
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_both { background: linear-gradient(135deg, rgba(34,197,94,.42) 0 49.4%, rgba(56,189,248,.42) 50.6% 100%) !important; color:var(--text-main) !important; border:1px solid rgba(148,163,184,.82) !important; }
+    /* v1.0.60: явный контраст календаря в светлой теме, включая пустые дни и навигацию. */
+    [data-theme="white-clean"] .vanilla-calendar {
+      background: #ffffff !important;
+      color: #26372d !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn:not(.vanilla-calendar-day__btn_workout):not(.vanilla-calendar-day__btn_nutrition):not(.vanilla-calendar-day__btn_both):not(.vanilla-calendar-day__btn_selected) {
+      background: #f1f5f2 !important;
+      color: #405248 !important;
+      border: 1px solid #e1e9e3 !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn:disabled,
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_prev,
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_next {
+      color: #87958c !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-header,
+    [data-theme="white-clean"] .vanilla-calendar-header *,
+    [data-theme="white-clean"] .vanilla-calendar-header__content,
+    [data-theme="white-clean"] .vanilla-calendar-header__content *,
+    [data-theme="white-clean"] .vanilla-calendar-header__label,
+    [data-theme="white-clean"] .vanilla-calendar-header__btn,
+    [data-theme="white-clean"] .vanilla-calendar-header button {
+      color: #26372d !important;
+      fill: currentColor !important;
+      stroke: currentColor !important;
+      opacity: 1 !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-header button svg,
+    [data-theme="white-clean"] .vanilla-calendar-header__btn svg {
+      color: #26372d !important;
+      fill: currentColor !important;
+      stroke: currentColor !important;
+    }
+
     .calendar-legend { display:flex; flex-wrap:wrap; gap:7px 13px; margin:8px 2px 0; color:var(--text-muted); font-size:.68rem; }
     .calendar-legend span { display:inline-flex; align-items:center; gap:5px; }
     .calendar-legend i { width:10px; height:10px; border-radius:3px; display:inline-block; }
@@ -1528,13 +1562,13 @@
       Шаблоны
     </button>
     <button id="nav-body" onclick="switchTab('body')">
-      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="2.75" width="14" height="18.5" rx="2.2" stroke="currentColor" stroke-width="1.8"/><path d="M9 6.5h3.2M9 10h5.2M9 13.5h3.2M9 17h5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="3" stroke="currentColor" stroke-width="1.8"/><rect x="8" y="5.5" width="8" height="4.2" rx="1.1" stroke="currentColor" stroke-width="1.5"/><path d="M12 7.6l1.7-1.1M8 14.2h.01M16 14.2h.01M8 17.5h.01M16 17.5h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       Замеры
     </button>
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.59";
+    const APP_VERSION = "v1.0.60";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";

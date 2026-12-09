@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.59-calendar-measure-icon';
+const CACHE_NAME = 'lift-lab-cache-v1.0.60-calendar-contrast-scales';
 const CACHE_PREFIX = 'lift-lab-cache-';
 const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js'];
 const OPTIONAL_ASSETS = [
