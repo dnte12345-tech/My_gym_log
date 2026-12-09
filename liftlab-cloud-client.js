@@ -37,7 +37,12 @@
     const result = await response.json();
     if (!result || result.ok !== true) {
       if (result && result.conflict) return result;
-      throw new Error(result && result.error || 'CLOUD_REQUEST_FAILED');
+      if (result && result.error) {
+        const diagnostic = [result.error, result.stage ? 'stage=' + result.stage : '', result.detail ? 'detail=' + result.detail : '', result.logError ? 'log=' + result.logError : '']
+          .filter(Boolean).join(' | ');
+        throw new Error(diagnostic || 'CLOUD_REQUEST_FAILED');
+      }
+      throw new Error('CLOUD_REQUEST_FAILED');
     }
     return result;
   }
