@@ -581,6 +581,25 @@
     #input-weight, #input-reps, #cal-add-weight, #cal-add-reps { scroll-margin-top: 24px; scroll-margin-bottom: 180px; }
 
 
+    /* v1.0.57: вкладка «Прогресс» содержит вложенные панели. Их фиксированная высота
+       и overflow:hidden раньше обрезали содержимое и блокировали прокрутку родителя. */
+    #tab-progress #progress-subtab-analytics {
+      height: auto !important;
+      min-height: 0;
+      overflow: visible !important;
+      flex: 0 0 auto;
+    }
+    #tab-progress #progress-subtab-analytics > .card,
+    #tab-progress #progress-subtab-records {
+      flex: 0 0 auto;
+      min-height: 0;
+      height: auto !important;
+      max-height: none;
+      overflow: visible !important;
+    }
+    #tab-progress #progress-subtab-records[style*="display: flex"] { display:flex !important; }
+    #tab-progress #progressChart { min-height: 190px; }
+
     /* v1.0.56: единая прокрутка содержимого каждой вкладки, включая длинные формы. */
     .tab-content.active {
       flex: 1 1 auto;
@@ -1159,7 +1178,7 @@
           <label>Дата замера</label>
           <input type="date" id="input-body-date" style="margin-bottom:7px;">
           <div class="body-measure-grid">
-            <div><label>Вес (кг)</label><input type="number" id="input-body-weight" placeholder="71.7" step="0.1" min="0"></div>
+            <div><label>Вес (кг)</label><input type="number" id="input-body-weight" placeholder="Введите вес" step="0.1" min="0"><div id="body-current-weight-hint" style="font-size:.58rem;color:var(--text-muted);margin-top:3px;">Последний записанный вес появится здесь</div></div>
             <div><label>Талия (см)</label><input type="number" id="input-body-waist" placeholder="80" step="0.5" min="0"></div>
             <div><label>Грудь (см)</label><input type="number" id="input-body-chest" placeholder="100" step="0.5" min="0"></div>
             <div><label>Бедра (см)</label><input type="number" id="input-body-hips" placeholder="95" step="0.5" min="0"></div>
@@ -1198,8 +1217,9 @@
               <option value="bodyFat">Жир (%)</option>
             </select>
           </div>
-          <div style="flex: 1; min-height: 90px;">
-            <canvas id="bodyChart" style="width: 100%; height: 100%;"></canvas>
+          <div style="flex: 1; min-height: 120px; position:relative;">
+            <canvas id="bodyChart" style="width: 100%; height: 120px;"></canvas>
+            <p id="body-chart-status" style="display:none;font-size:.66rem;color:var(--text-muted);text-align:center;padding:18px 8px;margin:0;"></p>
           </div>
         </div>
 
@@ -1237,7 +1257,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.56";
+    const APP_VERSION = "v1.0.57";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2065,6 +2085,30 @@
       }
     }
 
+    async function deleteTodayExercise(exerciseName) {
+      const todayStr = dateKey(new Date());
+      const matching = workoutLogs.filter(log => log.dateStr === todayStr && log.exercise === exerciseName);
+      if (!matching.length) return;
+      const message = `Удалить «${exerciseName}» из сегодняшней сессии вместе со всеми подходами (${matching.length})? История за другие даты останется без изменений.`;
+      const confirmed = await new Promise(resolve => {
+        if (tg?.showConfirm) tg.showConfirm(message, resolve);
+        else resolve(window.confirm(message));
+      });
+      if (!confirmed) return;
+      const previous = workoutLogs;
+      workoutLogs = workoutLogs.filter(log => !(log.dateStr === todayStr && log.exercise === exerciseName));
+      recalculatePersonalRecords(exerciseName);
+      if (!await saveData()) {
+        workoutLogs = previous;
+        recalculatePersonalRecords(exerciseName);
+        renderTodaySets();
+        return;
+      }
+      persistWorkoutDraft();
+      renderTodaySets();
+      triggerHaptic();
+    }
+
     function renderTodaySets() {
       const container = document.getElementById('today-sets');
       if (!container) return;
@@ -2090,8 +2134,21 @@
         const summary = document.createElement('summary');
         summary.innerHTML = `
           <span>${exName}</span>
-          <span style="color: var(--text-muted); font-size: 0.75rem; margin-right: 6px;">${sets.length} подх.</span>
+          <span style="display:flex;align-items:center;gap:7px;color:var(--text-muted);font-size:.75rem;">
+            <span>${sets.length} подх.</span>
+          </span>
         `;
+        const removeExerciseButton = document.createElement('button');
+        removeExerciseButton.type = 'button';
+        removeExerciseButton.className = 'btn-close';
+        removeExerciseButton.textContent = '×';
+        removeExerciseButton.title = 'Удалить упражнение из сегодняшней сессии вместе со всеми его подходами';
+        removeExerciseButton.setAttribute('aria-label', `Удалить ${exName} из сегодняшней сессии`);
+        removeExerciseButton.addEventListener('click', event => {
+          event.preventDefault(); event.stopPropagation();
+          deleteTodayExercise(exName);
+        });
+        summary.appendChild(removeExerciseButton);
         details.appendChild(summary);
 
         sets.forEach((set, index) => {
@@ -2825,6 +2882,31 @@
       ['calf','Голень','см'],['bodyFat','Жир','%']
     ];
 
+    function getLatestBodyWeightRecord() {
+      return [...bodyLogs]
+        .filter(record => Number.isFinite(Number(record.weight)) && Number(record.weight) > 0 && isValidDateKey(record.dateStr))
+        .sort((a,b) => dateFromKey(b.dateStr) - dateFromKey(a.dateStr))[0] || null;
+    }
+
+    function populateBodyWeightInput() {
+      const input = document.getElementById('input-body-weight');
+      const hint = document.getElementById('body-current-weight-hint');
+      if (!input || editingBodyRecordId !== null) return;
+      const latest = getLatestBodyWeightRecord();
+      let weight = latest ? Number(latest.weight) : 0;
+      let sourceText = latest ? `Последний замер: ${formatBodyRecordDate(latest.dateStr)}` : '';
+      if (!(weight > 0)) {
+        const profileWeight = Number(document.getElementById('user-weight')?.value || 0);
+        if (profileWeight > 0) { weight = profileWeight; sourceText = 'Вес из профиля питания; сохраните замер, чтобы добавить точку на график.'; }
+      }
+      if (!input.value && weight > 0) input.value = String(weight);
+      if (hint) hint.textContent = weight > 0 ? `${sourceText} · ${weight.toLocaleString('ru-RU')} кг` : 'История веса пока не содержит записей.';
+    }
+
+    function formatBodyRecordDate(dateStr) {
+      return dateFromKey(dateStr).toLocaleDateString('ru-RU', {day:'numeric', month:'short', year:'numeric'});
+    }
+
     function resetBodyRecordForm() {
       ['weight','waist','chest','hips','bicep','glutes','shoulders','thigh','calf','fat'].forEach(key => {
         const el = document.getElementById(`input-body-${key}`); if (el) el.value = '';
@@ -2838,6 +2920,7 @@
       if (saveBtn) saveBtn.textContent = 'Записать замеры';
       if (cancelBtn) cancelBtn.style.display = 'none';
       if (status) status.textContent = '';
+      populateBodyWeightInput();
     }
 
     function cancelBodyRecordEdit() { resetBodyRecordForm(); }
@@ -2901,7 +2984,10 @@
         bodyLogs.push(record);
       }
       bodyLogs.sort((a,b) => dateFromKey(a.dateStr) - dateFromKey(b.dateStr));
-      if (values.weight !== null && values.weight !== undefined) syncLatestWeightToCalc();
+      if (values.weight !== null && values.weight !== undefined) {
+        syncLatestWeightToCalc();
+        saveNutritionProfile();
+      }
       recalculateTDEE();
       await saveData();
       renderBodyLogs(); updateBodyChart(); renderBodyMeasurementSummary();
@@ -2948,15 +3034,13 @@
 
     let bodyChartInstance = null;
     function updateBodyChart() {
-      if (typeof Chart === 'undefined') return;
       const chartCanvas = document.getElementById('bodyChart');
+      const status = document.getElementById('body-chart-status');
       if (!chartCanvas) return;
-      const ctx = chartCanvas.getContext('2d');
-      if (bodyChartInstance) bodyChartInstance.destroy();
+      if (bodyChartInstance) { bodyChartInstance.destroy(); bodyChartInstance = null; }
 
       const metricSelect = document.getElementById('body-metric-select');
       const selectedMetric = metricSelect ? metricSelect.value : 'weight';
-
       const metricConfig = {
         weight: { label: 'Вес тела (кг)', key: 'weight', color: '#22c55e', bg: 'rgba(34, 197, 94, 0.1)' },
         waist: { label: 'Талия (см)', key: 'waist', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.1)' },
@@ -2969,30 +3053,43 @@
         calf: { label: 'Голень (см)', key: 'calf', color: '#84cc16', bg: 'rgba(132, 204, 22, 0.1)' },
         bodyFat: { label: 'Жир (%)', key: 'bodyFat', color: '#e879f9', bg: 'rgba(232, 121, 249, 0.1)' }
       };
-
       const cfg = metricConfig[selectedMetric] || metricConfig.weight;
+      const filtered = bodyLogs
+        .filter(record => Number.isFinite(Number(record[cfg.key])) && Number(record[cfg.key]) > 0 && isValidDateKey(record.dateStr))
+        .sort((a,b) => dateFromKey(a.dateStr) - dateFromKey(b.dateStr));
 
-      const filtered = bodyLogs.filter(r => r[cfg.key] && r[cfg.key] > 0);
-      const labels = filtered.map(r => dateFromKey(r.dateStr).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }));
-      const values = filtered.map(r => r[cfg.key]);
-
-      bodyChartInstance = new Chart(ctx, {
+      if (typeof Chart === 'undefined') {
+        chartCanvas.style.display = 'none';
+        if (status) { status.style.display = 'block'; status.textContent = 'График недоступен: не загрузилась библиотека диаграмм.'; }
+        return;
+      }
+      if (!filtered.length) {
+        chartCanvas.style.display = 'none';
+        if (status) {
+          status.style.display = 'block';
+          status.textContent = selectedMetric === 'weight'
+            ? 'Нет сохранённых замеров веса. Введите вес выше и нажмите «Записать замеры» — после этого он появится на графике.'
+            : 'Нет сохранённых значений этого параметра. Добавьте замер, чтобы увидеть динамику.';
+        }
+        return;
+      }
+      chartCanvas.style.display = 'block';
+      if (status) status.style.display = 'none';
+      const labels = filtered.map(record => formatBodyRecordDate(record.dateStr));
+      const values = filtered.map(record => Number(record[cfg.key]));
+      bodyChartInstance = new Chart(chartCanvas.getContext('2d'), {
         type: 'line',
-        data: {
-          labels: labels,
-          datasets: [{
-            label: cfg.label,
-            data: values,
-            borderColor: cfg.color,
-            backgroundColor: cfg.bg,
-            fill: true,
-            tension: 0.3
-          }]
-        },
+        data: { labels, datasets: [{
+          label: cfg.label, data: values, borderColor: cfg.color,
+          backgroundColor: cfg.bg, fill: true, tension: 0.3,
+          pointRadius: 4, pointHoverRadius: 6, spanGaps: false
+        }] },
         options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { display: true, labels: { color: '#94a3b8', boxWidth: 10, font: { size: 9 } } },
+            tooltip: { callbacks: { label: context => `${cfg.label}: ${context.parsed.y}` } }
+          },
           scales: {
             x: { ticks: { color: '#64748b', font: { size: 9 } }, grid: { color: 'rgba(100, 116, 139, 0.2)' } },
             y: { ticks: { color: '#64748b', font: { size: 9 } }, grid: { color: 'rgba(100, 116, 139, 0.2)' } }
@@ -3361,6 +3458,7 @@
         btnMeasures.className = 'btn-primary';
         tabCalc.style.display = 'none';
         tabMeasures.style.display = 'flex';
+        populateBodyWeightInput();
         renderBodyLogs();
         renderBodyMeasurementSummary();
         updateBodyChart();
@@ -3368,11 +3466,9 @@
     }
 
     function syncLatestWeightToCalc() {
-      if (bodyLogs && bodyLogs.length > 0) {
-        const latestWeightLog = [...bodyLogs].reverse().find(r => r.weight && r.weight > 0);
-        if (latestWeightLog && document.getElementById('user-weight')) {
-          document.getElementById('user-weight').value = latestWeightLog.weight;
-        }
+      const latestWeightLog = getLatestBodyWeightRecord();
+      if (latestWeightLog && document.getElementById('user-weight')) {
+        document.getElementById('user-weight').value = latestWeightLog.weight;
       }
     }
 
