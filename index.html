@@ -581,6 +581,38 @@
     #input-weight, #input-reps, #cal-add-weight, #cal-add-reps { scroll-margin-top: 24px; scroll-margin-bottom: 180px; }
 
 
+    /* v1.0.56: единая прокрутка содержимого каждой вкладки, включая длинные формы. */
+    .tab-content.active {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+      padding-bottom: 12px;
+    }
+    .tab-content.active > .card { flex-shrink: 0; }
+    .tab-content.active > .card.card-scrollable {
+      flex: 0 0 auto;
+      min-height: auto;
+      overflow: visible;
+    }
+    .tab-content.active input, .tab-content.active select, .tab-content.active textarea {
+      scroll-margin-top: 24px;
+      scroll-margin-bottom: 190px;
+    }
+    body.keyboard-open .tab-content.active {
+      flex: 0 0 auto;
+      height: auto;
+      min-height: 0;
+      overflow: visible;
+    }
+    body.keyboard-open .tab-content.active > .card.card-scrollable {
+      flex: 0 0 auto;
+      overflow: visible;
+    }
+
     /* Lift Lab Premium Dashboard — v1.0.50. Визуальный слой без изменения логики и схем данных. */
     :root {
       --bg-color: #080d16;
@@ -755,7 +787,7 @@
         <select id="theme-selector" onchange="changeTheme(this.value)">
           <option value="midnight-neon">🌌 Midnight Neon</option><option value="emerald-luxe">🌿 Emerald Clean</option><option value="white-clean">☀️ White Clean</option><option value="obsidian-gold">👑 Obsidian Gold</option><option value="deep-amethyst">🔮 Deep Amethyst</option><option value="cyberpunk-red">🔥 Cyberpunk Red</option>
         </select>
-        <div style="font-size:.68rem;color:var(--text-muted);text-align:center;margin:12px 0;">Данные сохраняются локально на этом устройстве. Облачной синхронизации нет.</div>
+        <div style="font-size:.68rem;color:var(--text-muted);text-align:center;margin:12px 0;">Данные хранятся на устройстве и автоматически синхронизируются с Google Sheets при открытии бота.</div>
         <button style="background:var(--danger);color:#fff;width:100%;" onclick="logout()">Выйти из системы</button>
       </div>
       <div id="settings-pane-exercises" class="settings-pane">
@@ -777,7 +809,8 @@
           <p style="font-size:.72rem;color:var(--text-muted);line-height:1.4;margin-bottom:9px;">Сохраните резервную копию в формате JSON через системное меню iOS «Сохранить в Файлы».</p>
           <button class="btn-success" style="margin-bottom:7px;" onclick="exportBackup()">⬇️ Сохранить резервную копию</button>
           <button class="btn-step" onclick="document.getElementById('backup-file-input').click()">⬆️ Восстановить из файла</button>
-          <button class="btn-step" style="margin-top:7px;" onclick="syncLiftLabCloud()">☁️ Синхронизировать с облаком</button>
+          <button class="btn-step" style="margin-top:7px;" onclick="syncLiftLabCloud()">☁️ Синхронизировать сейчас</button>
+          <div id="cloud-sync-last" style="font-size:.66rem;color:var(--text-muted);margin-top:6px;">Последняя синхронизация: ещё не выполнялась</div>
           <input id="backup-file-input" type="file" accept=".json,application/json,text/plain" style="display:none" onchange="importBackupFromFile(this)">
           <div id="backup-status" role="status" style="font-size:.7rem;color:var(--text-muted);margin-top:7px;"></div>
         </div>
@@ -1075,8 +1108,7 @@
 
         <div style="background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px;">
           <h2 style="font-size: 0.8rem; color: var(--accent); margin-bottom:6px;">📊 Дневник питания</h2>
-          <label for="input-kbdz-date">Дата записи</label>
-          <input type="date" id="input-kbdz-date" style="margin-bottom:7px;" onchange="loadKBDZForSelectedDate()">
+          <input type="date" id="input-kbdz-date" aria-hidden="true" tabindex="-1" style="display:none" onchange="loadKBDZForSelectedDate()">
           <div id="kbdz-selected-date-label" style="font-size:.68rem;color:var(--text-muted);margin:-2px 0 7px;">Запись за выбранную дату</div>
           <div class="row" style="margin-bottom:4px;">
             <div>
@@ -1205,7 +1237,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.54";
+    const APP_VERSION = "v1.0.56";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -1451,6 +1483,9 @@
     let dataReady = false;
     let loadInProgress = false;
     let lastSuccessfulSaveAt = 0;
+    let cloudSyncInProgress = false;
+    const CLOUD_LAST_SYNC_KEY = `lift_lab_cloud_last_sync${userId}`;
+    const CLOUD_BOOTSTRAP_PENDING_KEY = `lift_lab_cloud_bootstrap_pending${userId}`;
     const MASTER_STORAGE_KEYS = [PRIMARY_KEY_EX, PRIMARY_KEY_LOGS, PRIMARY_KEY_TPL, PRIMARY_KEY_BODY];
 
     function kbdzStorageKey(dateStr) { return `gym_kbdz_${dateStr}${userId}`; }
@@ -2286,9 +2321,7 @@
         editNutrition.onclick = () => {
           const picker = document.getElementById('input-kbdz-date');
           if (picker) picker.value = dateStr;
-          loadKBDZForSelectedDate();
           switchTab('body');
-          switchBodySubTab('calc');
         };
         nutritionBlock.appendChild(editNutrition);
       } else {
@@ -2302,9 +2335,7 @@
         addNutrition.onclick = () => {
           const picker = document.getElementById('input-kbdz-date');
           if (picker) picker.value = dateStr;
-          loadKBDZForSelectedDate();
           switchTab('body');
-          switchBodySubTab('calc');
         };
         nutritionBlock.appendChild(addNutrition);
       }
@@ -3323,7 +3354,7 @@
         tabMeasures.style.display = 'none';
         syncLatestWeightToCalc();
         recalculateTDEE();
-        loadTodayKBDZData();
+        loadKBDZForSelectedDate();
         calculateWeeklyBalance();
       } else {
         btnCalc.className = 'btn-step';
@@ -3683,6 +3714,150 @@
       if (el) { el.textContent = message; el.style.color = isError ? 'var(--danger)' : 'var(--accent-green)'; }
     }
 
+    function formatCloudSyncTime(value) {
+      if (!value) return 'ещё не выполнялась';
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return 'неизвестно';
+      return date.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    function renderCloudSyncLast() {
+      const el = document.getElementById('cloud-sync-last');
+      if (el) el.textContent = 'Последняя синхронизация: ' + formatCloudSyncTime(localStorage.getItem(CLOUD_LAST_SYNC_KEY));
+    }
+
+    function recordCloudSyncSuccess() {
+      localStorage.setItem(CLOUD_LAST_SYNC_KEY, new Date().toISOString());
+      renderCloudSyncLast();
+    }
+
+    function isFreshLocalInstallForCloud() {
+      const legacyMasterKeys = ['gym_master_exercises', 'gym_master_logs', 'gym_master_templates', 'gym_master_body'];
+      const allMasterMissing = MASTER_STORAGE_KEYS.every(key => localStorage.getItem(key) === null);
+      const noLegacyMaster = legacyMasterKeys.every(key => localStorage.getItem(key) === null);
+      const hasAppFootprint = localStorage.getItem(PRIMARY_KEY_VER) !== null ||
+        localStorage.getItem('gym_app_version') !== null ||
+        Object.keys(localStorage).some(key => key.startsWith('gym_kbdz_')) ||
+        localStorage.getItem('gym_app_theme') !== null;
+      return allMasterMissing && noLegacyMaster && !hasAppFootprint;
+    }
+
+    function isPristineDefaultLocalState() {
+      try {
+        const values = MASTER_STORAGE_KEYS.map(key => localStorage.getItem(key));
+        if (values.some(value => value === null)) return false;
+        const parsed = values.map(value => JSON.parse(value));
+        const expectedTemplates = defaultTemplates.map(tpl => ({ ...tpl, exercises: [...tpl.exercises] }));
+        if (JSON.stringify(parsed[0]) !== JSON.stringify(defaultExercises) ||
+            JSON.stringify(parsed[1]) !== '[]' ||
+            JSON.stringify(parsed[2]) !== JSON.stringify(expectedTemplates) ||
+            JSON.stringify(parsed[3]) !== '[]') return false;
+        const hasUserEntries = Object.keys(localStorage).some(key =>
+          key.startsWith('gym_kbdz_') ||
+          /^lift_lab_(?:archived_exercises|exercise_groups|nutrition_profile)/.test(key)
+        );
+        return !hasUserEntries;
+      } catch (_) { return false; }
+    }
+
+    async function refreshAppAfterCloudPull() {
+      const loaded = await loadData();
+      if (!loaded) throw new Error('Не удалось перечитать данные после синхронизации. Локальные записи не удалялись.');
+      restoreWorkoutDraft();
+      renderBodyLogs();
+      renderBodyMeasurementSummary();
+      updateBodyChart();
+      initOrUpdateCalendar();
+    }
+
+    async function runCloudSync({ silent = false } = {}) {
+      if (cloudSyncInProgress) return { skipped: true };
+      if (!dataReady || dataLoadFailed) {
+        if (!silent) setBackupStatus('Сначала дождитесь загрузки и проверки локальных данных.', true);
+        return { skipped: true };
+      }
+      if (!window.LiftLabCloudSync || typeof window.LiftLabCloudSync.sync !== 'function') {
+        if (!silent) setBackupStatus('Модуль облачной синхронизации не загружен.', true);
+        return { skipped: true };
+      }
+      cloudSyncInProgress = true;
+      const button = document.querySelector('#settings-pane-backup button[onclick="syncLiftLabCloud()"]');
+      if (button) { button.disabled = true; button.textContent = 'Синхронизация…'; }
+      try {
+        const result = await window.LiftLabCloudSync.sync();
+        if (result && result.conflict) {
+          const message = 'Обнаружен конфликт изменений (' + (result.keys || []).length + '). Данные не перезаписаны. Нужен разбор конфликта.';
+          setBackupStatus(message, true);
+          return result;
+        }
+        if (result && Number(result.pulled) > 0) await refreshAppAfterCloudPull();
+        recordCloudSyncSuccess();
+        const message = 'Синхронизация завершена. Отправлено: ' + (Number(result && result.pushed) || 0) + ', получено: ' + (Number(result && result.pulled) || 0) + '.';
+        if (!silent) setBackupStatus(message);
+        return result || { ok: true };
+      } catch (error) {
+        console.warn('Lift Lab cloud sync failed:', error);
+        if (!silent) setBackupStatus('Синхронизация не выполнена: ' + String(error.message || error) + '. Локальные данные сохранены; повторим при следующем открытии.', true);
+        else setBackupStatus('⚠️ Автосинхронизация недоступна: ' + String(error.message || error) + '. Локальные данные сохранены.', true);
+        return { ok: false, error: String(error.message || error) };
+      } finally {
+        cloudSyncInProgress = false;
+        if (button) { button.disabled = false; button.textContent = '☁️ Синхронизировать сейчас'; }
+      }
+    }
+
+    async function syncLiftLabCloud() {
+      return runCloudSync({ silent: false });
+    }
+
+    async function startCloudSyncOnOpen() {
+      renderCloudSyncLast();
+      const cloudAvailable = window.LiftLabCloudSync && typeof window.LiftLabCloudSync.sync === 'function';
+
+      // На новом устройстве сначала читаем облако, до создания локальных шаблонов по умолчанию.
+      // Иначе пустая установка могла бы конфликтовать с уже существующей историей в таблице.
+      const retryingPristineBootstrap = localStorage.getItem(CLOUD_BOOTSTRAP_PENDING_KEY) === '1' && isPristineDefaultLocalState();
+      const needsInitialCloudPull = cloudAvailable && (isFreshLocalInstallForCloud() || retryingPristineBootstrap);
+      if (needsInitialCloudPull) {
+        // If an earlier offline attempt created only untouched defaults, remove just those four
+        // known defaults so the cloud can be read first. Any user-created data prevents this path.
+        if (retryingPristineBootstrap) {
+          MASTER_STORAGE_KEYS.forEach(key => localStorage.removeItem(key));
+          localStorage.removeItem(PRIMARY_KEY_VER);
+        }
+        localStorage.setItem(CLOUD_BOOTSTRAP_PENDING_KEY, '1');
+        try {
+          const firstPull = await window.LiftLabCloudSync.sync();
+          if (firstPull && firstPull.conflict) {
+            setBackupStatus('Обнаружен конфликт при первичной загрузке. Локальные данные не перезаписаны.', true);
+            await loadData();
+            return;
+          }
+          const loaded = await loadData();
+          if (!loaded) return;
+          localStorage.removeItem(CLOUD_BOOTSTRAP_PENDING_KEY);
+          if (firstPull && Number(firstPull.pulled) > 0) {
+            recordCloudSyncSuccess();
+            setBackupStatus('Облачные данные загружены на это устройство.');
+          } else {
+            // На сервере пока нет данных: отправляем начальную структуру в фоне.
+            runCloudSync({ silent: true });
+          }
+          return;
+        } catch (error) {
+          console.warn('Первичная облачная загрузка не выполнена:', error);
+          setBackupStatus('⚠️ Не удалось подключиться к облаку при первом запуске. Локальные данные не удалялись; повторим первичную загрузку при следующем открытии, пока вы не начали менять данные.', true);
+          await loadData();
+          return;
+        }
+      }
+
+      const loaded = await loadData();
+      if (!loaded) return;
+      // На устройстве с существующими данными синхронизация идёт в фоне и не блокирует интерфейс.
+      if (cloudAvailable) runCloudSync({ silent: true });
+    }
+
     function collectBackupEntries() {
       const entries = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -3914,16 +4089,27 @@
 
     try {
       checkAuth();
-      loadData().then(loaded => {
-        if (loaded) {
+      (async () => {
+        // Автосинхронизация запускается после проверки Telegram-контекста и загрузки данных.
+        await startCloudSyncOnOpen();
+        if (dataReady && !dataLoadFailed) {
           restoreWorkoutDraft();
           renderBodyLogs(); renderBodyMeasurementSummary();
           updateBodyChart();
+        } else {
+          const loaded = await loadData();
+          if (loaded) {
+            restoreWorkoutDraft();
+            renderBodyLogs(); renderBodyMeasurementSummary();
+            updateBodyChart();
+          } else {
+            const status = document.getElementById('backup-status');
+            if (status) status.textContent = status.textContent || '⚠️ Данные не загружены. Не очищайте хранилище; используйте резервную копию.';
+          }
         }
-        if (!loaded) {
-          const status = document.getElementById('backup-status');
-          if (status) status.textContent = status.textContent || '⚠️ Данные не загружены. Не очищайте хранилище; используйте резервную копию.';
-        }
+      })().catch(e => {
+        console.error('Boot sequence failed:', e);
+        if (!dataReady) loadData();
       });
     } catch(e) {
       dataLoadFailed = true;
