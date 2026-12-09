@@ -447,6 +447,41 @@
     nav button.active { color: var(--accent); }
 
     .vanilla-calendar { background: var(--input-bg) !important; border-color: var(--border-color) !important; width: 100% !important; padding: 6px !important; color: var(--text-main) !important; }
+    /* White Clean: календарь использует ту же типографику и палитру, что и приложение. */
+    [data-theme="white-clean"] .vanilla-calendar,
+    [data-theme="white-clean"] .vanilla-calendar * { font-family: inherit; }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn {
+      color: #52645a !important;
+      font-weight: 650 !important;
+      border-radius: 9px !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_selected {
+      color: #ffffff !important;
+      background: var(--accent) !important;
+      border-color: var(--accent) !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_workout,
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_workout {
+      color: #176b3d !important;
+      background: rgba(35, 134, 91, .13) !important;
+      border: 1px solid rgba(35, 134, 91, .35) !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_nutrition,
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_nutrition {
+      color: #176b88 !important;
+      background: rgba(23, 124, 163, .12) !important;
+      border: 1px solid rgba(23, 124, 163, .34) !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_both,
+    [data-theme="white-clean"] .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_both {
+      color: #263a30 !important;
+      border: 1px solid #a9b9af !important;
+    }
+    [data-theme="white-clean"] .vanilla-calendar-week__day,
+    [data-theme="white-clean"] .vanilla-calendar-header__content {
+      color: var(--text-muted) !important;
+      font-weight: 650 !important;
+    }
     .vanilla-calendar-day__btn_selected { background-color: var(--accent) !important; color: var(--accent-text) !important; font-weight: bold; }
     .vanilla-calendar-day__btn_workout { background: rgba(34, 197, 94, 0.28) !important; color: #22c55e !important; border: 1px solid rgba(34, 197, 94, 0.58) !important; font-weight: 800 !important; }
     .vanilla-calendar-day__btn_nutrition { background: rgba(56, 189, 248, 0.28) !important; color: #38bdf8 !important; border: 1px solid rgba(56, 189, 248, 0.62) !important; font-weight: 800 !important; }
@@ -1493,13 +1528,13 @@
       Шаблоны
     </button>
     <button id="nav-body" onclick="switchTab('body')">
-      <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 7c-2.67 0-8 1.34-8 4v3h2v7h4v-5h2v5h4v-7h2v-3c0-2.66-5.33-4-8-4z"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="2.75" width="14" height="18.5" rx="2.2" stroke="currentColor" stroke-width="1.8"/><path d="M9 6.5h3.2M9 10h5.2M9 13.5h3.2M9 17h5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
       Замеры
     </button>
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.58";
+    const APP_VERSION = "v1.0.59";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
