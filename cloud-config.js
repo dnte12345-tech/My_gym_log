@@ -1,2 +1,2 @@
 /* Paste the deployed Google Apps Script Web App URL ending in /exec. */
-window.LIFT_LAB_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbxn95swAK-hyVd_qs6dv54kMRGxSq-5PviF77toyMTzThMUBHMBQ_-fgAVDaYfp4KBomA/exec';
+window.LIFT_LAB_CLOUD_URL = 'https://script.google.com/macros/s/AKfycbyP4-PpiMQegFV4g-sAdVcFoVTuIkDjrygdxZhEp9h4OszJG7gTVJIxf0uiuVQ7N2K3Vw/exec';
