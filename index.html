@@ -486,6 +486,8 @@
     .vanilla-calendar-day__btn_workout { background: rgba(34, 197, 94, 0.28) !important; color: #22c55e !important; border: 1px solid rgba(34, 197, 94, 0.58) !important; font-weight: 800 !important; }
     .vanilla-calendar-day__btn_nutrition { background: rgba(56, 189, 248, 0.28) !important; color: #38bdf8 !important; border: 1px solid rgba(56, 189, 248, 0.62) !important; font-weight: 800 !important; }
     .vanilla-calendar-day__btn_both { background: linear-gradient(135deg, rgba(34,197,94,.38) 0 49.4%, rgba(56,189,248,.38) 50.6% 100%) !important; color: var(--text-main) !important; border: 1px solid rgba(148,163,184,.72) !important; font-weight: 900 !important; }
+    /* Today is outlined independently of workout/nutrition activity. */
+    .vanilla-calendar-day__btn_today { outline: 2px solid #263f31 !important; outline-offset: -2px !important; font-weight: 900 !important; }
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_workout { background: rgba(34,197,94,.34) !important; color:#22c55e !important; border:1px solid rgba(34,197,94,.72) !important; }
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_nutrition { background: rgba(56,189,248,.34) !important; color:#38bdf8 !important; border:1px solid rgba(56,189,248,.72) !important; }
     .vanilla-calendar-day__btn_selected.vanilla-calendar-day__btn_both { background: linear-gradient(135deg, rgba(34,197,94,.42) 0 49.4%, rgba(56,189,248,.42) 50.6% 100%) !important; color:var(--text-main) !important; border:1px solid rgba(148,163,184,.82) !important; }
@@ -1568,7 +1570,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.60";
+    const APP_VERSION = "v1.0.61";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2629,9 +2631,11 @@
       }));
       if (runId !== calendarHighlightRun) return;
       const currentButtons = [...document.querySelectorAll('#calendar .vanilla-calendar-day__btn[data-calendar-day]')];
+      const todayKey = dateKey(new Date());
       currentButtons.forEach(btn => {
         const date = btn.getAttribute('data-calendar-day');
         const activity = activityByDate.get(date);
+        btn.classList.toggle('vanilla-calendar-day__btn_today', date === todayKey);
         btn.classList.remove('vanilla-calendar-day__btn_workout','vanilla-calendar-day__btn_nutrition','vanilla-calendar-day__btn_both');
         if (!activity) return;
         if (activity.hasWorkout && activity.hasNutrition) btn.classList.add('vanilla-calendar-day__btn_both');
@@ -3559,7 +3563,49 @@
       });
     }
 
-    // Распределение нагрузки: основной группе засчитывается 1 подход, вспомогательной — 0,5.
+    // Коэффициенты участия мышц на один рабочий подход. Это прикладная оценка,
+    // а не измерение фактического мышечного напряжения. Для упражнений с неоднозначным
+    // названием принята наиболее типичная техника; коэффициенты можно уточнять по технике.
+    const exerciseLoadCoefficients = {
+      "Подъем штанги на бицепс": {"Бицепс":1,"Предплечья":0.25},
+      "Румынская тяга": {"Задняя поверхность бедра":1,"Ягодицы":0.75,"Разгибатели спины":0.5},
+      "Румынская тяга в Смите": {"Задняя поверхность бедра":1,"Ягодицы":0.75,"Разгибатели спины":0.5},
+      "Приседания в Смите": {"Квадрицепсы":1,"Ягодицы":0.5,"Пресс и стабилизаторы":0.25},
+      "Ягодичный мост в Смите": {"Ягодицы":1,"Задняя поверхность бедра":0.25},
+      "Бицепс в блоке": {"Бицепс":1,"Предплечья":0.25},
+      "Трицепс в блоке": {"Трицепс":1},
+      "Бицепс с гантелями": {"Бицепс":1,"Предплечья":0.25},
+      "Плечи с гантелями": {"Средняя дельта":0.75,"Передняя дельта":0.5,"Задняя дельта":0.25},
+      "Выпады с гантелями": {"Квадрицепсы":0.75,"Ягодицы":0.75,"Пресс и стабилизаторы":0.25},
+      "Пресс вертикальный": {"Пресс и стабилизаторы":1},
+      "Жим груди в блоке": {"Грудь":1,"Трицепс":0.5,"Передняя дельта":0.5},
+      "Сведения на грудь в блоке": {"Грудь":1,"Передняя дельта":0.25},
+      "Жим плечи в блоке": {"Передняя дельта":0.75,"Средняя дельта":0.5,"Трицепс":0.5},
+      "Сгибания ног на ягодицы": {"Задняя поверхность бедра":1,"Ягодицы":0.25},
+      "Разгибания ног": {"Квадрицепсы":1},
+      "Сведение бедер": {"Приводящие мышцы бедра":1},
+      "Разведение бедер": {"Отводящие мышцы бедра":1},
+      "Отведение ноги назад": {"Ягодицы":1,"Задняя поверхность бедра":0.25},
+      "Жим платформы": {"Квадрицепсы":1,"Ягодицы":0.5,"Задняя поверхность бедра":0.25},
+      "Тяга горизонтальная на спину": {"Верх спины":1,"Широчайшие":0.5,"Бицепс":0.5,"Задняя дельта":0.5},
+      "Тяга вертикальная на спину": {"Широчайшие":1,"Верх спины":0.25,"Бицепс":0.5,"Задняя дельта":0.25},
+      "Подтягивания в гравитроне": {"Широчайшие":1,"Верх спины":0.25,"Бицепс":0.5,"Задняя дельта":0.25},
+      "Пуловер": {"Широчайшие":1,"Грудь":0.25},
+      "Жим лежа": {"Грудь":1,"Трицепс":0.5,"Передняя дельта":0.5},
+      "Трицепс с гантелей": {"Трицепс":1},
+      "Жим под наклоном": {"Грудь":1,"Трицепс":0.5,"Передняя дельта":0.5},
+      "Трицепс из-за головы": {"Трицепс":1}
+    };
+
+    function getExerciseLoadCoefficients(name) {
+      const known = exerciseLoadCoefficients[name];
+      if (known) return known;
+      // Новые пользовательские упражнения не теряются: используем назначенную
+      // пользователем группу как одну единицу, пока для движения не задана детализация.
+      const group = exerciseGroups[name] || Object.keys(muscleMap).find(key => muscleMap[key].includes(name)) || 'Другое';
+      return { [group === 'Руки' ? 'Руки (неуточнённо)' : group]: 1 };
+    }
+
     function renderMuscleGroupsDistribution() {
       const container = document.getElementById('muscle-groups-distribution');
       if (!container) return;
@@ -3569,27 +3615,25 @@
         container.innerHTML = '<p style="color: var(--text-muted); font-size: 0.75rem;">За выбранный период рабочих подходов не зафиксировано.</p>';
         return;
       }
-      const muscleCounts = {"Спина":0,"Ноги / Ягодицы":0,"Плечи":0,"Грудь":0,"Руки":0,"Пресс":0,"Другое":0};
+      const muscleCounts = {};
       periodLogs.forEach(log => {
-        const muscles = getExerciseMuscles(log.exercise);
-        const primary = muscles.primary in muscleCounts ? muscles.primary : 'Другое';
-        muscleCounts[primary] += 1;
-        muscles.all.filter(group => group !== primary).forEach(group => {
-          muscleCounts[group in muscleCounts ? group : 'Другое'] += 0.5;
+        const coefficients = getExerciseLoadCoefficients(log.exercise);
+        Object.entries(coefficients).forEach(([muscle, coefficient]) => {
+          muscleCounts[muscle] = (muscleCounts[muscle] || 0) + coefficient;
         });
       });
       const total = Object.values(muscleCounts).reduce((sum,value)=>sum+value,0);
       container.innerHTML = '';
-      Object.entries(muscleCounts).filter(([,count])=>count>0).sort((a,b)=>b[1]-a[1]).forEach(([group,count]) => {
+      Object.entries(muscleCounts).filter(([,count])=>count>0).sort((a,b)=>b[1]-a[1]).forEach(([muscle,count]) => {
         const percent = total ? Math.round(count/total*100) : 0;
         const item = document.createElement('div');
         item.className = 'muscle-bar-item';
-        item.innerHTML = `<div class="muscle-bar-header"><span>${group}</span><span style="color:var(--accent);">${count.toLocaleString('ru-RU',{maximumFractionDigits:1})} экв. (${percent}%)</span></div><div class="muscle-bar-bg"><div class="muscle-bar-fill" style="width:${percent}%;"></div></div>`;
+        item.innerHTML = `<div class="muscle-bar-header"><span>${muscle}</span><span style="color:var(--accent);">${count.toLocaleString('ru-RU',{maximumFractionDigits:2})} экв. (${percent}%)</span></div><div class="muscle-bar-bg"><div class="muscle-bar-fill" style="width:${percent}%;"></div></div>`;
         container.appendChild(item);
       });
       const note = document.createElement('div');
       note.style.cssText='font-size:.58rem;color:var(--text-muted);margin-top:5px;';
-      note.textContent='Основная мышечная группа = 1 подход, вспомогательная = 0,5. Это ориентировочная оценка распределения нагрузки.';
+      note.textContent='Эквивалентные подходы рассчитаны по отдельным коэффициентам участия каждой мышцы в каждом упражнении. Это ориентировочная модель, а не прямое измерение нагрузки.';
       container.appendChild(note);
     }
 
