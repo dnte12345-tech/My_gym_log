@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.61-exercise-load-today';
+const CACHE_NAME = 'lift-lab-cache-v1.0.63-ai-coach-core';
 const CACHE_PREFIX = 'lift-lab-cache-';
 const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js'];
 const OPTIONAL_ASSETS = [
