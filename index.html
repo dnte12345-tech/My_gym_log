@@ -9,6 +9,7 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="./cloud-config.js"></script>
   <script src="./liftlab-cloud-client.js"></script>
+  <script src="./ai-coach-engine.js"></script>
 
   <!-- Внешние библиотеки -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -211,6 +212,31 @@
       flex-direction: column;
       overflow: hidden;
     }
+
+    .coach-entry-card {
+      border: 1px solid var(--accent);
+      background: linear-gradient(135deg, var(--card-bg), var(--accent-soft));
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      color: var(--text-main);
+    }
+    .coach-entry-card:active { transform: scale(0.99); }
+    .coach-entry-icon {
+      width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px;
+      display: grid; place-items: center; background: var(--accent-soft);
+      color: var(--accent); font-size: 1.35rem;
+    }
+    #progress-main-view { flex:1 1 auto; min-height:0; }
+    #ai-coach-screen { display:none; flex:1 1 auto; min-height:0; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; gap:10px; padding-bottom:12px; }
+    #ai-coach-screen.visible { display:flex; flex-direction:column; }
+    .coach-stat-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .coach-stat { background:var(--input-bg); border:1px solid var(--border-color); border-radius:9px; padding:10px; }
+    .coach-stat strong { display:block; font-size:1.15rem; color:var(--accent); margin-top:3px; }
+    .coach-note { color:var(--text-muted); font-size:.7rem; line-height:1.45; }
+    .coach-recommendation { border:1px solid var(--border-color); border-radius:9px; padding:10px; margin-top:7px; background:var(--input-bg); }
+    .coach-recommendation h3 { font-size:.82rem; margin-bottom:5px; }
+    .coach-status { font-size:.68rem; font-weight:700; color:var(--accent); }
 
     .tab-content { 
       display: none; 
@@ -1270,7 +1296,17 @@
 
     <!-- Вкладка 3: Прогресс (Реорганизация v1.0.36) -->
     <section id="tab-progress" class="tab-content">
-      
+      <div id="progress-main-view" style="display:flex; flex-direction:column; gap:8px; min-height:0;">
+      <button type="button" class="card coach-entry-card" onclick="openAICoach()" aria-label="Открыть AI-тренера">
+        <div style="display:flex; align-items:center; gap:11px;">
+          <div class="coach-entry-icon">✦</div>
+          <div style="flex:1; min-width:0;">
+            <div style="font-size:.92rem; font-weight:800; margin-bottom:3px;">AI-тренер</div>
+            <div style="font-size:.68rem; color:var(--text-muted); line-height:1.4;">Анализ тренировок и рекомендации по прогрессии нагрузок</div>
+          </div>
+          <span style="color:var(--accent); font-size:1.25rem;">›</span>
+        </div>
+      </button>
       <!-- Переключатель подвкладок внутри "Прогресса" -->
       <div class="card" style="padding: 6px;">
         <div class="row">
@@ -1356,7 +1392,41 @@
           <p style="color: var(--text-muted); font-size: 0.8rem;">Пока нет записей для рекордов</p>
         </div>
       </div>
+      </div><!-- /progress-main-view -->
 
+      <div id="ai-coach-screen" aria-label="AI-тренер">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="btn-step" onclick="closeAICoach()" style="width:auto; padding:8px 12px;">← Назад</button>
+          <h2 style="font-size:1rem; margin:0;">AI-тренер</h2>
+        </div>
+        <div class="card">
+          <div style="font-size:.92rem; font-weight:800; margin-bottom:4px;">Твой тренировочный профиль</div>
+          <div style="font-size:.75rem; line-height:1.5;">Сбалансированное развитие · 2 силовые тренировки в неделю · около 60 минут</div>
+          <div class="coach-note" style="margin-top:6px;">Режим адаптивный: пропущенная тренировка не компенсируется резким увеличением нагрузки. Изменения программы — только после твоего подтверждения.</div>
+        </div>
+        <div class="card">
+          <h2 style="font-size:.86rem; margin-bottom:8px;">Состояние истории</h2>
+          <div class="coach-stat-grid">
+            <div class="coach-stat"><span class="coach-note">Тренировочных дней</span><strong id="coach-session-count">—</strong></div>
+            <div class="coach-stat"><span class="coach-note">Рабочих подходов</span><strong id="coach-work-set-count">—</strong></div>
+            <div class="coach-stat"><span class="coach-note">Упражнений</span><strong id="coach-exercise-count">—</strong></div>
+            <div class="coach-stat"><span class="coach-note">Последняя тренировка</span><strong id="coach-last-session" style="font-size:.88rem;">—</strong></div>
+          </div>
+        </div>
+        <div class="card">
+          <h2 style="font-size:.86rem; margin-bottom:6px;">Рекомендации по нагрузке</h2>
+          <div id="coach-recommendations"><p class="coach-note">Анализируем сохранённую историю…</p></div>
+        </div>
+        <div class="card">
+          <h2 style="font-size:.86rem; margin-bottom:6px;">Нагрузка по мышечным группам</h2>
+          <div id="coach-muscle-volume"><p class="coach-note">Нет достаточных данных.</p></div>
+          <p class="coach-note" style="margin-top:8px;">Эквивалентные подходы — расчётная оценка по карте упражнений, а не прямое измерение мышечной нагрузки.</p>
+        </div>
+        <div class="card">
+          <h2 style="font-size:.86rem; margin-bottom:5px;">Как работают рекомендации</h2>
+          <p class="coach-note">Тренер учитывает только подходы с типом WORK. Разминочные подходы и записи с неизвестным типом не используются для повышения веса. Если история или шаг оборудования недостаточны, тренер не будет придумывать целевой вес.</p>
+        </div>
+      </div>
     </section>
 
     <!-- Вкладка 4: Шаблоны -->
@@ -1570,7 +1640,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.63";
+    const APP_VERSION = "v1.0.64";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2124,6 +2194,92 @@
       const secs = timerSecondsLeft % 60;
       const display = `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
       document.getElementById('timer-display').textContent = display;
+    }
+
+    function openAICoach() {
+      triggerHaptic();
+      const main = document.getElementById('progress-main-view');
+      const screen = document.getElementById('ai-coach-screen');
+      if (!main || !screen) return;
+      main.style.display = 'none';
+      screen.classList.add('visible');
+      renderAICoach();
+      screen.scrollTop = 0;
+    }
+
+    function closeAICoach() {
+      triggerHaptic();
+      const main = document.getElementById('progress-main-view');
+      const screen = document.getElementById('ai-coach-screen');
+      if (!main || !screen) return;
+      screen.classList.remove('visible');
+      main.style.display = 'flex';
+      switchProgressSubTab('analytics');
+    }
+
+    function renderAICoach() {
+      const engine = window.LiftLabAICoachEngine;
+      const recommendationBox = document.getElementById('coach-recommendations');
+      const muscleBox = document.getElementById('coach-muscle-volume');
+      if (!engine || !recommendationBox || !muscleBox) {
+        if (recommendationBox) recommendationBox.textContent = 'Расчётный модуль не загружен. Обнови приложение и попробуй снова.';
+        return;
+      }
+      const coefficients = {};
+      Object.keys(exerciseLoadCoefficients).forEach(name => { coefficients[name] = getExerciseLoadCoefficients(name); });
+      workoutLogs.forEach(log => { if (log && log.exercise && !coefficients[log.exercise]) coefficients[log.exercise] = getExerciseLoadCoefficients(log.exercise); });
+      const analysis = engine.analyzeHistory(workoutLogs, coefficients);
+      const sessions = analysis.sessions || [];
+      const exerciseNames = Object.keys(analysis.exerciseSummary || {});
+      const setCount = analysis.diagnostics?.work || 0;
+      const setText = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+      setText('coach-session-count', sessions.length);
+      setText('coach-work-set-count', setCount);
+      setText('coach-exercise-count', exerciseNames.length);
+      const last = sessions.length ? sessions[sessions.length - 1].date : null;
+      setText('coach-last-session', last ? new Date(last + 'T00:00:00').toLocaleDateString('ru-RU') : 'Нет данных');
+
+      recommendationBox.replaceChildren();
+      if (!exerciseNames.length) {
+        const p = document.createElement('p'); p.className = 'coach-note';
+        p.textContent = 'Пока нет достаточной истории с явно отмеченными рабочими подходами (WORK). Продолжай записывать тренировки — рекомендации появятся после накопления данных.';
+        recommendationBox.appendChild(p);
+      } else {
+        const ordered = exerciseNames.sort((a,b) => {
+          const da = analysis.exerciseSummary[a].history.slice(-1)[0]?.date || '';
+          const db = analysis.exerciseSummary[b].history.slice(-1)[0]?.date || '';
+          return db.localeCompare(da) || a.localeCompare(b);
+        });
+        ordered.slice(0, 12).forEach(name => {
+          const result = engine.recommendExercise(name, workoutLogs, { minReps:8, maxReps:12, minSetsPerSession:2 });
+          const card = document.createElement('div'); card.className = 'coach-recommendation';
+          const title = document.createElement('h3'); title.textContent = name; card.appendChild(title);
+          const status = document.createElement('div'); status.className = 'coach-status';
+          const labels = { insufficient_history:'Недостаточно истории', insufficient_sets:'Недостаточно рабочих подходов', hold:'Сохранить текущий вес', needs_load_step:'Нужен шаг оборудования', increase_load:'Можно рассмотреть повышение' };
+          status.textContent = labels[result.status] || 'Нужна дополнительная оценка'; card.appendChild(status);
+          const reason = document.createElement('p'); reason.className = 'coach-note'; reason.style.marginTop = '4px'; reason.textContent = result.reason; card.appendChild(reason);
+          if (result.targetWeight !== null && result.targetWeight !== undefined) {
+            const target = document.createElement('p'); target.style.cssText='font-size:.78rem;font-weight:800;margin-top:5px;'; target.textContent = `Расчётный ориентир: ${result.targetWeight} кг`; card.appendChild(target);
+          }
+          recommendationBox.appendChild(card);
+        });
+        if (ordered.length > 12) { const p=document.createElement('p'); p.className='coach-note'; p.style.marginTop='7px'; p.textContent=`Показаны 12 из ${ordered.length} упражнений.`; recommendationBox.appendChild(p); }
+      }
+
+      muscleBox.replaceChildren();
+      const weeks = Object.keys(analysis.muscleVolumeByWeek || {}).sort();
+      const latestWeek = weeks.length ? analysis.muscleVolumeByWeek[weeks[weeks.length - 1]] : null;
+      if (!latestWeek || !Object.keys(latestWeek).length) {
+        const p=document.createElement('p'); p.className='coach-note'; p.textContent='Нет размеченных рабочих подходов за доступные недели.'; muscleBox.appendChild(p);
+      } else {
+        Object.entries(latestWeek).sort((a,b)=>b[1]-a[1]).forEach(([muscle,volume])=>{
+          const row=document.createElement('div'); row.style.cssText='display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--border-color);font-size:.72rem;';
+          const name=document.createElement('span'); name.textContent=muscle;
+          const value=document.createElement('strong'); value.style.color='var(--accent)'; value.textContent=volume.toLocaleString('ru-RU',{maximumFractionDigits:1})+' экв.';
+          row.append(name,value); muscleBox.appendChild(row);
+        });
+        const note=document.createElement('p'); note.className='coach-note'; note.style.marginTop='6px'; note.textContent=`Неделя с ${new Date(weeks[weeks.length-1]+'T00:00:00').toLocaleDateString('ru-RU')}`; muscleBox.appendChild(note);
+      }
     }
 
     function switchProgressSubTab(sub) {
@@ -3575,7 +3731,7 @@
       "Бицепс в блоке": {"Бицепс":1,"Предплечья":0.25},
       "Трицепс в блоке": {"Трицепс":1},
       "Бицепс с гантелями": {"Бицепс":1,"Предплечья":0.25},
-      "Плечи с гантелями": {"Средняя дельта":0.75,"Передняя дельта":0.5,"Задняя дельта":0.25},
+      "Плечи с гантелями": {"Средняя дельта":1},
       "Выпады с гантелями": {"Квадрицепсы":0.75,"Ягодицы":0.75,"Пресс и стабилизаторы":0.25},
       "Пресс вертикальный": {"Пресс и стабилизаторы":1},
       "Жим груди в блоке": {"Грудь":1,"Трицепс":0.5,"Передняя дельта":0.5},

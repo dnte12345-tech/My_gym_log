@@ -1,6 +1,6 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.63-ai-coach-core';
+const CACHE_NAME = 'lift-lab-cache-v1.0.64-ai-coach-ui';
 const CACHE_PREFIX = 'lift-lab-cache-';
-const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js'];
+const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js', './ai-coach-engine.js'];
 const OPTIONAL_ASSETS = [
   'https://telegram.org/js/telegram-web-app.js',
   'https://cdn.jsdelivr.net/npm/chart.js',
