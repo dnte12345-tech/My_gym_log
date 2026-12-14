@@ -132,8 +132,12 @@
       reason: `В каждой из двух последних тренировок нужно не менее ${minSets} рабочих подходов.` };
 
     const allAtTop = recent.every(session => session.sets.every(set => set.reps >= maxReps));
-    if (!allAtTop) return { ...base, status: 'hold', confidence: 'medium', targetWeight: null,
-      reason: `Пока не все рабочие подходы в двух последних тренировках достигли верхней границы ${maxReps} повторений. Сохраняем вес и продолжаем набирать повторы.` };
+    if (!allAtTop) {
+      const recentRepCounts = recent.map(session => ({ date: session.date, reps: session.sets.map(set => set.reps) }));
+      const detail = recentRepCounts.map(session => `${session.date}: ${session.reps.join('/')}`).join(' · ');
+      return { ...base, status: 'hold', confidence: 'medium', targetWeight: null, recentRepCounts,
+        reason: `Повторы по двум последним занятиям (в порядке подходов): ${detail}. Цель — ${maxReps} повторений в каждом рабочем подходе. Пока добираем повторы с текущим весом; повышать его рано.` };
+    }
 
     const allRirKnown = recent.every(session => session.sets.every(set => set.rir !== null));
     const rirSafe = allRirKnown && recent.every(session => session.sets.every(set => set.rir >= 1 && set.rir <= 3));

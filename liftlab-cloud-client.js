@@ -12,12 +12,21 @@
       /^gym_master_(?:exercises|logs|templates|body)_tg_\d+$/.test(key) ||
       /^gym_app_version_tg_\d+$/.test(key) ||
       /^gym_kbdz_\d{4}-\d{2}-\d{2}_tg_\d+$/.test(key) ||
-      /^lift_lab_(?:archived_exercises|exercise_groups|nutrition_profile)_tg_\d+$/.test(key)
+      /^lift_lab_(?:archived_exercises|exercise_groups|nutrition_profile|coach_profile)_tg_\d+$/.test(key)
     );
   }
-  function getShadow() {
-    try { return JSON.parse(localStorage.getItem(SHADOW_KEY) || '{}'); }
-    catch (_) { return {}; }
+  function getShadow(uid) {
+    const key = SHADOW_KEY + '_tg_' + uid;
+    try {
+      const current = localStorage.getItem(key);
+      if (current !== null) return JSON.parse(current || '{}');
+      // One-time migration from the earlier shared baseline, keeping only this Telegram ID.
+      const legacy = JSON.parse(localStorage.getItem(SHADOW_KEY) || '{}');
+      const filtered = {};
+      Object.keys(legacy).forEach(item => { if (allowed(item, uid)) filtered[item] = legacy[item]; });
+      if (Object.keys(filtered).length) localStorage.setItem(key, JSON.stringify(filtered));
+      return filtered;
+    } catch (_) { return {}; }
   }
   function getLocal(uid) {
     const out = {};
@@ -46,7 +55,8 @@
     }
     return result;
   }
-  async function sync() {
+  let activeSyncPromise = null;
+  async function syncInternal() {
     const url = String(global.LIFT_LAB_CLOUD_URL || '').trim();
     const tg = global.Telegram && global.Telegram.WebApp;
     const initData = tg && tg.initData;
@@ -57,7 +67,7 @@
     const pulled = await request(url, initData, 'pull');
     const remote = pulled.records || {};
     const local = getLocal(uid);
-    const shadow = getShadow();
+    const shadow = getShadow(uid);
     const keys = new Set([...Object.keys(local), ...Object.keys(remote), ...Object.keys(shadow)]);
     const changes = [];
     const apply = {};
@@ -97,6 +107,13 @@
       if (pushed.conflict) return { ok: false, conflict: true, keys: pushed.conflicts.map(x => x.key) };
     }
 
+    // Do not overwrite a value that changed locally while the network request was in flight.
+    const changedDuringSync = Object.keys(apply).filter(key => {
+      const expected = Object.prototype.hasOwnProperty.call(local, key) ? local[key] : null;
+      return localStorage.getItem(key) !== expected;
+    });
+    if (changedDuringSync.length) return { ok: false, conflict: true, keys: changedDuringSync };
+
     Object.keys(apply).forEach(key => {
       if (apply[key] === null) localStorage.removeItem(key);
       else localStorage.setItem(key, apply[key]);
@@ -113,8 +130,13 @@
     Object.keys(finalLocal).forEach(key => {
       if (!nextShadow[key]) nextShadow[key] = { data: finalLocal[key], revision: 0 };
     });
-    localStorage.setItem(SHADOW_KEY, JSON.stringify(nextShadow));
+    localStorage.setItem(SHADOW_KEY + '_tg_' + uid, JSON.stringify(nextShadow));
     return { ok: true, pulled: Object.keys(apply).length, pushed: changes.length };
+  }
+  function sync() {
+    if (activeSyncPromise) return activeSyncPromise;
+    activeSyncPromise = syncInternal().finally(() => { activeSyncPromise = null; });
+    return activeSyncPromise;
   }
   global.LiftLabCloudSync = { sync: sync };
 })(window);
