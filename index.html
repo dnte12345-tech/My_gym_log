@@ -1674,7 +1674,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.65";
+    const APP_VERSION = "v1.0.67";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2336,7 +2336,8 @@
       const coefficients = {};
       Object.keys(exerciseLoadCoefficients).forEach(name => { coefficients[name] = getExerciseLoadCoefficients(name); });
       workoutLogs.forEach(log => { if (log && log.exercise && !coefficients[log.exercise]) coefficients[log.exercise] = getExerciseLoadCoefficients(log.exercise); });
-      const analysis = engine.analyzeHistory(workoutLogs, coefficients);
+      const coachDataOptions = { legacyUnknownAsWork: true };
+      const analysis = engine.analyzeHistory(workoutLogs, coefficients, coachDataOptions);
       const sessions = analysis.sessions || [];
       const exerciseNames = Object.keys(analysis.exerciseSummary || {});
       const setCount = analysis.diagnostics?.work || 0;
@@ -2350,7 +2351,7 @@
       recommendationBox.replaceChildren();
       if (!exerciseNames.length) {
         const p = document.createElement('p'); p.className = 'coach-note';
-        p.textContent = 'Пока нет достаточной истории с явно отмеченными рабочими подходами (WORK). Продолжай записывать тренировки — рекомендации появятся после накопления данных.';
+        p.textContent = 'Пока недостаточно истории для надёжной рекомендации. Старые записи без типа учитываются как рабочие; новые подходы продолжай отмечать как WORK или WARMUP.';
         recommendationBox.appendChild(p);
       } else {
         const ordered = exerciseNames.sort((a,b) => {
@@ -2359,15 +2360,21 @@
           return db.localeCompare(da) || a.localeCompare(b);
         });
         ordered.slice(0, 12).forEach(name => {
-          const result = engine.recommendExercise(name, workoutLogs, { minReps:8, maxReps:12, minSetsPerSession:2 });
+          const result = engine.recommendExercise(name, workoutLogs, { minReps:8, maxReps:12, minSetsPerSession:2, legacyUnknownAsWork:true });
           const card = document.createElement('div'); card.className = 'coach-recommendation';
           const title = document.createElement('h3'); title.textContent = name; card.appendChild(title);
           const status = document.createElement('div'); status.className = 'coach-status';
-          const labels = { insufficient_history:'Нужно накопить историю', insufficient_sets:'Мало рабочих подходов для оценки', hold:'Добрать повторы до 12', needs_load_step:'Нужен шаг оборудования', increase_load:'Можно рассмотреть повышение' };
+          const labels = { insufficient_history:'Нужно накопить историю', insufficient_sets:'Мало рабочих подходов для оценки', hold:'Сохранить текущие цели', progress_reps:'Постепенно добавить повторы', needs_load_step:'Нужен шаг оборудования', increase_load:'Повысить нагрузку в отдельных подходах' };
           status.textContent = labels[result.status] || 'Нужна дополнительная оценка'; card.appendChild(status);
           const reason = document.createElement('p'); reason.className = 'coach-note'; reason.style.marginTop = '4px'; reason.textContent = result.reason; card.appendChild(reason);
-          if (result.targetWeight !== null && result.targetWeight !== undefined) {
-            const target = document.createElement('p'); target.style.cssText='font-size:.78rem;font-weight:800;margin-top:5px;'; target.textContent = `Расчётный ориентир: ${result.targetWeight} кг`; card.appendChild(target);
+          if (Array.isArray(result.setTargets) && result.setTargets.length) {
+            const targets = document.createElement('div'); targets.style.cssText='font-size:.7rem;line-height:1.55;margin-top:6px;';
+            result.setTargets.forEach(item => {
+              const line = document.createElement('div');
+              line.textContent = `Подход ${item.setNumber}: ${item.currentWeight} кг × ${item.actualReps} → цель ${item.targetWeight} кг × ${item.targetReps}`;
+              targets.appendChild(line);
+            });
+            card.appendChild(targets);
           }
           recommendationBox.appendChild(card);
         });
@@ -4389,7 +4396,27 @@
       await renderKBDZHistory();
     }
 
+    function initNutritionZeroReplacement() {
+      const ids = ['input-kcal-in','input-daily-steps','input-protein','input-fats','input-carbs','input-extra-active-kcal'];
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el || el.dataset.zeroReplaceReady === '1') return;
+        el.dataset.zeroReplaceReady = '1';
+        el.addEventListener('focus', () => {
+          if (el.value.trim() !== '' && Number(el.value) === 0) {
+            el.dataset.zeroWasCleared = '1';
+            el.value = '';
+          } else el.dataset.zeroWasCleared = '0';
+        });
+        el.addEventListener('blur', () => {
+          if (el.dataset.zeroWasCleared === '1' && el.value.trim() === '') el.value = '0';
+          el.dataset.zeroWasCleared = '0';
+        });
+      });
+    }
+
     async function loadTodayKBDZData() {
+      initNutritionZeroReplacement();
       const hasSavedProfile = loadNutritionProfile();
       const savedGender = localStorage.getItem('lift_lab_body_gender');
       if (savedGender && document.getElementById('user-gender')) document.getElementById('user-gender').value = savedGender;

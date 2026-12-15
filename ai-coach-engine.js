@@ -24,6 +24,12 @@
       Number.isInteger(Number(row.reps)) && Number(row.reps) > 0;
   }
 
+  function isWorkSet(row, options) {
+    const type = typeof row.setType === 'string' ? row.setType.trim().toUpperCase() : '';
+    if (type === 'WORK') return true;
+    return type === '' && options && options.legacyUnknownAsWork === true;
+  }
+
   function normalizeRir(row) {
     const value = row && (row.rir !== undefined ? row.rir : row.RIR);
     if (value === undefined || value === null || value === '') return null;
@@ -37,7 +43,7 @@
     const rows = Array.isArray(logs) ? logs : [];
     const sessions = new Map();
     const exerciseNames = new Set();
-    const diagnostics = { total: rows.length, valid: 0, work: 0, warmup: 0, unknownType: 0, invalid: 0, unmappedExercises: [] };
+    const diagnostics = { total: rows.length, valid: 0, work: 0, warmup: 0, legacyAssumedWork: 0, otherType: 0, unknownType: 0, invalid: 0, unmappedExercises: [] };
     const muscleVolume = {};
     const muscleVolumeByWeek = {};
 
@@ -46,8 +52,10 @@
       diagnostics.valid++;
       const type = typeof row.setType === 'string' ? row.setType.toUpperCase() : '';
       if (type === 'WARMUP') { diagnostics.warmup++; return; }
-      if (type !== 'WORK') { diagnostics.unknownType++; return; }
-      diagnostics.work++;
+      if (type === 'DROP') { diagnostics.otherType++; return; }
+      if (type === 'WORK') diagnostics.work++;
+      else if (type === '' && options.legacyUnknownAsWork === true) { diagnostics.work++; diagnostics.legacyAssumedWork++; }
+      else { diagnostics.unknownType++; return; }
       const name = row.exercise.trim();
       exerciseNames.add(name);
       if (!sessions.has(row.dateStr)) sessions.set(row.dateStr, new Map());
@@ -99,8 +107,8 @@
     };
   }
 
-  function inferLoadStep(rows, exercise) {
-    const values = [...new Set(rows.filter(r => validSet(r) && r.exercise === exercise && String(r.setType || '').toUpperCase() === 'WORK')
+  function inferLoadStep(rows, exercise, options) {
+    const values = [...new Set(rows.filter(r => validSet(r) && r.exercise === exercise && isWorkSet(r, options))
       .map(r => Number(r.weight)).filter(n => n > 0))].sort((a, b) => a - b);
     const diffs = [];
     for (let i = 1; i < values.length; i++) {
@@ -116,7 +124,7 @@
     const minReps = Number.isInteger(options.minReps) ? options.minReps : 8;
     const maxReps = Number.isInteger(options.maxReps) ? options.maxReps : 12;
     const minSets = Number.isInteger(options.minSetsPerSession) ? options.minSetsPerSession : 2;
-    const validWork = rows.filter(r => validSet(r) && r.exercise === exercise && String(r.setType || '').toUpperCase() === 'WORK');
+    const validWork = rows.filter(r => validSet(r) && r.exercise === exercise && isWorkSet(r, options));
     const byDate = new Map();
     validWork.forEach(r => {
       if (!byDate.has(r.dateStr)) byDate.set(r.dateStr, []);
@@ -125,39 +133,61 @@
     const history = [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, sets]) => ({ date, sets }));
     const recent = history.slice(-2);
     const base = { exercise, repRange: [minReps, maxReps], sessionsAvailable: history.length, recentSessions: recent.map(x => x.date) };
-
     if (recent.length < 2) return { ...base, status: 'insufficient_history', confidence: 'low', targetWeight: null,
-      reason: 'Для осторожной оценки нужны как минимум две тренировки с этим упражнением и явно отмеченными рабочими подходами.' };
+      reason: 'Для оценки нужны как минимум две тренировки с этим упражнением.' };
     if (recent.some(x => x.sets.length < minSets)) return { ...base, status: 'insufficient_sets', confidence: 'low', targetWeight: null,
       reason: `В каждой из двух последних тренировок нужно не менее ${minSets} рабочих подходов.` };
 
-    const allAtTop = recent.every(session => session.sets.every(set => set.reps >= maxReps));
-    if (!allAtTop) {
-      const recentRepCounts = recent.map(session => ({ date: session.date, reps: session.sets.map(set => set.reps) }));
-      const detail = recentRepCounts.map(session => `${session.date}: ${session.reps.join('/')}`).join(' · ');
-      return { ...base, status: 'hold', confidence: 'medium', targetWeight: null, recentRepCounts,
-        reason: `Повторы по двум последним занятиям (в порядке подходов): ${detail}. Цель — ${maxReps} повторений в каждом рабочем подходе. Пока добираем повторы с текущим весом; повышать его рано.` };
-    }
-
+    // Match sets by load and occurrence at that load, not by total set number.
+    // This supports pyramids/ramp-up patterns and different rep counts per set.
+    const previous = recent[0].sets;
+    const occurrence = new Map();
+    const previousByKey = new Map();
+    previous.forEach(set => {
+      const weightKey = String(set.weight);
+      const index = occurrence.get(weightKey) || 0;
+      occurrence.set(weightKey, index + 1);
+      previousByKey.set(`${weightKey}#${index}`, set);
+    });
+    const latestOccurrence = new Map();
+    const configuredStep = Number(options.loadStep);
+    const loadStep = Number.isFinite(configuredStep) && configuredStep > 0 ? configuredStep : null;
+    const setTargets = recent[1].sets.map((set, index) => {
+      const weightKey = String(set.weight);
+      const occurrenceIndex = latestOccurrence.get(weightKey) || 0;
+      latestOccurrence.set(weightKey, occurrenceIndex + 1);
+      const prior = previousByKey.get(`${weightKey}#${occurrenceIndex}`) || null;
+      const comparable = !!prior;
+      let targetReps = Math.min(maxReps, Math.max(minReps, set.reps + (set.reps < maxReps ? 1 : 0)));
+      let targetWeight = set.weight;
+      let action = set.reps < maxReps ? 'add_reps' : 'hold';
+      if (set.reps >= maxReps && comparable && prior.reps >= maxReps && loadStep !== null) {
+        targetWeight = Math.round((set.weight + loadStep) * 1000) / 1000;
+        action = 'increase_load';
+      }
+      return { setNumber: index + 1, currentWeight: set.weight, actualReps: set.reps,
+        previousSessionReps: prior ? prior.reps : null, comparable, targetWeight, targetReps, action };
+    });
+    const raised = setTargets.filter(x => x.action === 'increase_load').length;
+    const repProgress = setTargets.filter(x => x.action === 'add_reps').length;
+    const needsStep = setTargets.some(x => x.actualReps >= maxReps && x.comparable && x.previousSessionReps >= maxReps) && loadStep === null;
     const allRirKnown = recent.every(session => session.sets.every(set => set.rir !== null));
     const rirSafe = allRirKnown && recent.every(session => session.sets.every(set => set.rir >= 1 && set.rir <= 3));
-    if (allRirKnown && !rirSafe) return { ...base, status: 'hold', confidence: 'medium', targetWeight: null,
-      reason: 'Повторы достигнуты, но запас повторений вне целевого диапазона 1–3. Вес пока не повышаем.' };
-
-    const lastSets = recent[recent.length - 1].sets;
-    const currentWeight = Math.max(...lastSets.map(s => s.weight));
-    const configuredStep = Number(options.loadStep);
-    const inferredStep = options.allowInferredStep === true ? inferLoadStep(rows, exercise) : null;
-    const loadStep = Number.isFinite(configuredStep) && configuredStep > 0 ? configuredStep : inferredStep;
-    if (!loadStep) return { ...base, status: 'needs_load_step', confidence: 'low', targetWeight: null,
-      reason: 'Прогресс по повторам подтверждён, но шаг доступного оборудования не задан. Нельзя безопасно назвать следующий вес.' };
-
-    const targetWeight = Math.round((currentWeight + loadStep) * 1000) / 1000;
-    return { ...base, status: 'increase_load', confidence: allRirKnown ? 'medium' : 'low', currentWeight, loadStep,
-      loadStepSource: Number.isFinite(configuredStep) && configuredStep > 0 ? 'configured' : 'inferred_from_history_assumption',
-      targetWeight, reason: allRirKnown
-        ? `Два занятия подряд все рабочие подходы выполнены по ${maxReps} повторений при RIR 1–3. Предлагается минимальный шаг оборудования.`
-        : `Два занятия подряд все рабочие подходы достигли ${maxReps} повторений. RIR не записывается, поэтому уверенность низкая; предлагается только минимальный наблюдаемый шаг.` };
+    if (allRirKnown && !rirSafe) {
+      setTargets.forEach(x => { x.targetWeight = x.currentWeight; x.targetReps = x.actualReps; x.action = 'hold'; });
+      return { ...base, status: 'hold', confidence: 'medium', targetWeight: null, setTargets,
+        reason: 'Запас повторений (RIR) выходит за целевой диапазон 1–3. Пока сохраняем нагрузку.' };
+    }
+    const status = raised ? 'increase_load' : (needsStep ? 'needs_load_step' : (repProgress ? 'progress_reps' : 'hold'));
+    const confidence = allRirKnown ? 'medium' : 'low';
+    const summary = setTargets.map(x => `${x.setNumber}: ${x.currentWeight} кг × ${x.actualReps} → ${x.targetWeight} кг × ${x.targetReps}`).join('; ');
+    let reason;
+    if (raised) reason = `Повышение предлагается только для подходов, где тот же вес и соответствующий подход достигли ${maxReps} повторений в двух последних тренировках. Остальные подходы прогрессируют отдельно. RIR ${allRirKnown ? 'учтён' : 'не записан — уверенность ниже'}.`;
+    else if (needsStep) reason = `Повторы на сопоставимых подходах достигли ${maxReps} два занятия подряд, но шаг оборудования не задан. Вес не угадываем; остальные подходы продолжают набирать повторы.`;
+    else if (repProgress) reason = `Цель задаётся отдельно для каждого подхода: обычно добавить одно повторение, не выходя за диапазон ${minReps}–${maxReps}. Фактические повторы могут отличаться — это нормально.`;
+    else reason = 'Пока сохраняем текущие цели по подходам; сравнение выполняется с подходом того же веса в предыдущей тренировке.';
+    return { ...base, status, confidence, targetWeight: null, loadStep, setTargets,
+      reason, setTargetSummary: summary, comparableSets: setTargets.filter(x => x.comparable).length };
   }
 
   function analyzeBodyWeight(records) {
