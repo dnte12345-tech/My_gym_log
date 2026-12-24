@@ -1268,7 +1268,11 @@
       </div>
 
       <div class="card card-scrollable">
-        <h2>Сегодняшняя сессия</h2>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <h2 style="margin:0;">Сегодняшняя сессия</h2>
+          <button type="button" class="btn-step" onclick="syncGarminAutomatically({silent:false})">Импорт Garmin</button>
+        </div>
+        <div id="garmin-import-status" style="font-size:.72rem;color:var(--text-muted);margin-bottom:7px;" aria-live="polite">Garmin: автоматическая проверка при открытии приложения</div>
         <div id="today-sets">
           <p style="color: var(--text-muted); font-size: 0.85rem;">Подходов пока нет</p>
         </div>
@@ -1674,7 +1678,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.68";
+    const APP_VERSION = "v1.0.69";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2097,6 +2101,7 @@
         if (dataReady && !dataLoadFailed) saveData();
       } else {
         updateLastActivity();
+        if (dataReady && !dataLoadFailed) syncGarminAutomatically({silent:true});
         // Не перечитываем и не перерисовываем данные при возврате из фона:
         // это могло сбросить введённые, но ещё не сохранённые значения форм.
       }
@@ -4570,6 +4575,136 @@
       return runCloudSync({ silent: false });
     }
 
+    const GARMIN_IMPORTED_KEY = `lift_lab_garmin_imported${userId}`;
+    let garminImportInProgress = false;
+    let garminAutoTimer = null;
+
+    function normalizeGarminExerciseName(name) {
+      const n = String(name || '').trim().toLowerCase().replace(/ё/g, 'е');
+      if (n === 'жим груди в блоке' || n === 'жим в тросовом тренажере') return 'Жим в тросовом тренажере';
+      if (n === 'вертикальный жим штанги на плечи' || n === 'вертикальные жимы штанги на плечи') return 'Жим штанги от плеч';
+      return String(name || '').trim();
+    }
+
+    function buildGarminHistoryTemplate(beforeDate = '') {
+      let valid = workoutLogs.filter(x => x && x.exercise && x.setType !== 'WARMUP' && isValidDateKey(x.dateStr));
+      if (beforeDate) { const prior = valid.filter(x => x.dateStr < beforeDate); if (prior.length) valid = prior; }
+      if (!valid.length) return [
+        {exercise:'Жим штанги лежа',count:3},
+        {exercise:'Жим в тросовом тренажере',count:4},
+        {exercise:'Разведение рук в стороны',count:4},
+        {exercise:'Жим плечи в блоке',count:4},
+        {exercise:'Французский жим',count:4},
+        {exercise:'Жим вниз на трицепс',count:4},
+        {exercise:'Жим на наклонной скамье в Смите',count:4},
+        {exercise:'Подъем ног на пресс',count:2}
+      ];
+      const latestDate = valid.map(x => x.dateStr).sort().slice(-1)[0];
+      const latest = valid.filter(x => x.dateStr === latestDate).sort((a,b) => {
+        const ta = Date.parse(a.timestamp || '') || 0, tb = Date.parse(b.timestamp || '') || 0;
+        return ta - tb || String(a.id).localeCompare(String(b.id));
+      });
+      const groups = [];
+      latest.forEach(log => {
+        const exercise = normalizeGarminExerciseName(log.exercise);
+        const last = groups[groups.length - 1];
+        if (last && last.exercise === exercise) last.count++;
+        else groups.push({exercise:exercise,count:1});
+      });
+      return groups.length ? groups : [];
+    }
+
+    function fitGarminTemplateToSetCount(template, setCount) {
+      if (!template.length || !setCount) return [];
+      const clean = template.map(x => ({exercise:normalizeGarminExerciseName(x.exercise),count:Math.max(1,Number(x.count)||1)}));
+      const total = clean.reduce((s,x)=>s+x.count,0);
+      if (total === setCount) return clean;
+      // Preserve the exercise order; proportionally adapt expected block sizes if set count changed.
+      const raw = clean.map(x => setCount * x.count / total);
+      const counts = raw.map(x => Math.max(1,Math.floor(x)));
+      let diff = setCount - counts.reduce((s,x)=>s+x,0);
+      const order = raw.map((v,i)=>({i,frac:v-Math.floor(v)})).sort((a,b)=>b.frac-a.frac);
+      let p = 0;
+      while (diff > 0) { counts[order[p % order.length].i]++; diff--; p++; }
+      while (diff < 0) {
+        const candidate = counts.map((v,i)=>({i,v})).filter(x=>x.v>1).sort((a,b)=>b.v-a.v)[0];
+        if (!candidate) break;
+        counts[candidate.i]--; diff++;
+      }
+      return clean.map((x,i)=>({exercise:x.exercise,count:counts[i]}));
+    }
+
+    async function syncGarminAutomatically({silent=true} = {}) {
+      if (garminImportInProgress || !dataReady || dataLoadFailed) return;
+      const url = String(window.LIFT_LAB_CLOUD_URL || '').trim();
+      const status = document.getElementById('garmin-import-status');
+      const say = message => { if (status) status.textContent = message; };
+      if (!url || !/^https:\/\//i.test(url) || url.includes('PASTE_YOUR_')) {
+        say('Garmin: требуется адрес Apps Script в cloud-config.js');
+        return;
+      }
+      const initData = tg && tg.initData;
+      if (!initData || !userId) { say('Garmin: открой Lift Lab из Telegram'); return; }
+      garminImportInProgress = true;
+      try {
+        const imported = JSON.parse(localStorage.getItem(GARMIN_IMPORTED_KEY) || '[]');
+        const response = await fetch(url, {
+          method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=UTF-8'},
+          body:JSON.stringify({initData:initData,action:'garmin_import',importedIds:imported})
+        });
+        if (!response.ok) throw new Error('HTTP_' + response.status);
+        const result = await response.json();
+        if (!result || result.ok !== true) throw new Error(result && (result.detail || result.error) || 'GARMIN_IMPORT_FAILED');
+        if (!result.found) { say('Garmin: новых силовых тренировок нет'); return; }
+        const activityId = String(result.activityId || '');
+        if (!activityId) throw new Error('GARMIN_ACTIVITY_ID_MISSING');
+        const already = workoutLogs.some(x => String(x.garminActivityId || '') === activityId);
+        if (already) {
+          if (!imported.includes(activityId)) { imported.push(activityId); localStorage.setItem(GARMIN_IMPORTED_KEY,JSON.stringify(imported.slice(-100))); }
+          say('Garmin: эта тренировка уже есть в истории'); return;
+        }
+        const rawSets = Array.isArray(result.sets) ? result.sets : [];
+        const template = fitGarminTemplateToSetCount(buildGarminHistoryTemplate(result.dateStr), rawSets.length);
+        if (!template.length) throw new Error('GARMIN_HISTORY_TEMPLATE_NOT_FOUND');
+        const assignments = [];
+        template.forEach(group => { for (let i=0;i<group.count;i++) assignments.push(group.exercise); });
+        const baseTime = Date.parse(result.startTime || (result.dateStr + 'T12:00:00')) || Date.parse(result.dateStr + 'T12:00:00') || Date.now();
+        const newLogs = rawSets.map((set,index) => {
+          const exercise = assignments[index] || assignments[assignments.length-1];
+          if (!exercises.includes(exercise)) exercises.push(exercise);
+          return {
+            id:'garmin_' + activityId + '_' + String(set.messageIndex),
+            dateStr:result.dateStr,
+            timestamp:new Date(baseTime + index*1000).toISOString(),
+            exercise:exercise,
+            weight:Number(set.weightKg || 0), reps:Number(set.reps), setType:'WORK',
+            isPR:false, source:'garmin', garminActivityId:activityId,
+            garminMessageIndex:Number(set.messageIndex)
+          };
+        });
+        const before = workoutLogs;
+        const beforeExercises = [...exercises];
+        workoutLogs = workoutLogs.concat(newLogs);
+        recalculatePersonalRecords();
+        if (!await saveData()) { workoutLogs = before; exercises = beforeExercises; throw new Error('GARMIN_LOCAL_SAVE_FAILED'); }
+        imported.push(activityId);
+        localStorage.setItem(GARMIN_IMPORTED_KEY,JSON.stringify([...new Set(imported)].slice(-100)));
+        renderTodaySets();
+        if (typeof initOrUpdateCalendar === 'function') initOrUpdateCalendar();
+        say(`Garmin: импортировано ${newLogs.length} подходов · ${result.dateStr}. Проверь упражнения и при необходимости исправь их.`);
+      } catch (error) {
+        console.warn('Garmin auto-import:',error);
+        say('Garmin: ошибка импорта (' + String(error.message || error) + ')');
+        if (!silent && tg && tg.showAlert) tg.showAlert('Не удалось импортировать тренировку Garmin.\n' + String(error.message || error));
+      } finally { garminImportInProgress = false; }
+    }
+
+    function startGarminAutoImport() {
+      syncGarminAutomatically({silent:true});
+      if (garminAutoTimer) clearInterval(garminAutoTimer);
+      garminAutoTimer = setInterval(() => { if (!document.hidden) syncGarminAutomatically({silent:true}); }, 4 * 60 * 1000);
+    }
+
     async function startCloudSyncOnOpen() {
       renderCloudSyncLast();
       const cloudAvailable = window.LiftLabCloudSync && typeof window.LiftLabCloudSync.sync === 'function';
@@ -4596,6 +4731,7 @@
           const loaded = await loadData();
           if (!loaded) return;
           localStorage.removeItem(CLOUD_BOOTSTRAP_PENDING_KEY);
+          startGarminAutoImport();
           if (firstPull && Number(firstPull.pulled) > 0) {
             recordCloudSyncSuccess();
             setBackupStatus('Облачные данные загружены на это устройство.');
@@ -4614,6 +4750,7 @@
 
       const loaded = await loadData();
       if (!loaded) return;
+      startGarminAutoImport();
       // На устройстве с существующими данными синхронизация идёт в фоне и не блокирует интерфейс.
       if (cloudAvailable) runCloudSync({ silent: true });
     }
