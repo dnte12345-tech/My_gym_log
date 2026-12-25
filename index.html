@@ -189,6 +189,12 @@
     #exercise-note-modal.active { display:flex; }
     #exercise-note-modal .note-modal-card { width:100%; max-width:520px; max-height:88dvh; overflow:auto; background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:18px; padding:16px 16px calc(18px + env(safe-area-inset-bottom)); }
     #exercise-note-text { min-height:110px; resize:vertical; }
+    #calendar-exercise-picker { position:fixed; inset:0; z-index:10100; display:none; align-items:flex-end; justify-content:center; padding:10px; background:rgba(0,0,0,.72); }
+    #calendar-exercise-picker.active { display:flex; }
+    #calendar-exercise-picker .picker-card { width:100%; max-width:520px; max-height:82dvh; display:flex; flex-direction:column; gap:9px; overflow:hidden; background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:18px; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); }
+    #calendar-exercise-picker-list { overflow-y:auto; min-height:0; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:5px; }
+    .calendar-exercise-option { width:100%; text-align:left; padding:11px 12px; border:1px solid var(--border-color); border-radius:9px; background:var(--input-bg); color:var(--text-main); font-size:.82rem; }
+    #cal-add-ex { display:none !important; }
 
     .modal-card {
       background: var(--card-bg);
@@ -1176,6 +1182,14 @@
       <div class="version-info" id="app-version-display">Версия приложения: v1.0.48</div>
     </div>
   </div>
+  <div id="calendar-exercise-picker" onclick="if(event.target===this)closeCalendarExercisePicker()">
+    <div class="picker-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>Выберите упражнение</strong><button class="btn-close" onclick="closeCalendarExercisePicker()" aria-label="Закрыть">×</button></div>
+      <input id="calendar-exercise-search" type="search" placeholder="Поиск упражнения…" autocomplete="off">
+      <div id="calendar-exercise-picker-list"></div>
+    </div>
+  </div>
+
   <div id="exercise-group-edit-modal" class="exercise-group-edit-modal" onclick="if(event.target===this)closeExerciseGroupEditor()">
     <div class="exercise-group-edit-card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><strong>Группа мышц</strong><button class="btn-close" onclick="closeExerciseGroupEditor()">×</button></div>
@@ -1678,7 +1692,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.70";
+    const APP_VERSION = "v1.0.71";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -1879,11 +1893,27 @@
       triggerHaptic();
     }
 
+    // Только подтверждённые синонимы одного упражнения. Совпадение мышечной группы само по себе не является основанием для объединения.
+    const EXERCISE_CANONICAL_ALIASES = {
+      'жим груди в блоке': 'Жим в тросовом тренажере',
+      'жим в тросовом тренажере': 'Жим в тросовом тренажере',
+      'сгибание рук со штангой на бицепс': 'Подъем штанги на бицепс',
+      'подъем штанги на бицепс': 'Подъем штанги на бицепс',
+      'вертикальный жим штанги на плечи': 'Жим штанги от плеч',
+      'вертикальные жимы штанги на плечи': 'Жим штанги от плеч',
+      'жим штанги от плеч': 'Жим штанги от плеч'
+    };
+    function canonicalExerciseName(name) {
+      const original = String(name || '').trim();
+      const key = original.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+      return EXERCISE_CANONICAL_ALIASES[key] || original;
+    }
+
     const defaultExercises = [
       "Подъем штанги на бицепс", "Румынская тяга", "Румынская тяга в Смите",
       "Приседания в Смите", "Ягодичный мост в Смите", "Бицепс в блоке",
       "Трицепс в блоке", "Бицепс с гантелями", "Плечи с гантелями",
-      "Выпады с гантелями", "Пресс вертикальный", "Жим груди в блоке",
+      "Выпады с гантелями", "Пресс вертикальный",
       "Сведения на грудь в блоке", "Жим плечи в блоке", "Сгибания ног на ягодицы",
       "Разгибания ног", "Сведение бедер", "Разведение бедер",
       "Отведение ноги назад", "Жим платформы",
@@ -1998,6 +2028,39 @@
       return null;
     }
 
+    function migrateExerciseAliases() {
+      let changed = false;
+      const remapList = list => {
+        const result = [];
+        (Array.isArray(list) ? list : []).forEach(name => {
+          const canonical = canonicalExerciseName(name);
+          if (canonical !== name) changed = true;
+          if (canonical && !result.includes(canonical)) result.push(canonical);
+          else if (canonical) changed = true;
+        });
+        return result;
+      };
+      exercises = remapList(exercises);
+      workoutLogs.forEach(log => {
+        if (!log || !log.exercise) return;
+        const canonical = canonicalExerciseName(log.exercise);
+        if (canonical !== log.exercise) { log.exercise = canonical; changed = true; }
+      });
+      templates.forEach(tpl => { if (tpl && Array.isArray(tpl.exercises)) tpl.exercises = remapList(tpl.exercises); });
+      const nextGroups = {};
+      Object.entries(exerciseGroups || {}).forEach(([name, group]) => {
+        const canonical = canonicalExerciseName(name);
+        if (!Object.prototype.hasOwnProperty.call(nextGroups, canonical) || !nextGroups[canonical]) nextGroups[canonical] = group;
+        if (canonical !== name) changed = true;
+      });
+      if (JSON.stringify(nextGroups) !== JSON.stringify(exerciseGroups)) changed = true;
+      exerciseGroups = nextGroups;
+      const nextArchived = remapList(archivedExercises);
+      if (JSON.stringify(nextArchived) !== JSON.stringify(archivedExercises)) changed = true;
+      archivedExercises = nextArchived;
+      return changed;
+    }
+
     async function loadData() {
       if (loadInProgress) return false;
       loadInProgress = true;
@@ -2040,12 +2103,16 @@
             parseStoredJSON(rawValues[3], 'замеры', isValidBodyLogs)
           ];
           exercises = parsed[0]; workoutLogs = parsed[1]; templates = parsed[2]; bodyLogs = parsed[3];
+          const aliasesChanged = migrateExerciseAliases();
+          if (aliasesChanged) recalculatePersonalRecords();
           const filtered = exercises.filter(e => e !== 'Сгибания ног в тренажере');
           defaultExercises.forEach(ex => { if (!filtered.includes(ex)) filtered.push(ex); });
-          const changed = filtered.length !== exercises.length || filtered.some((v, i) => v !== exercises[i]);
+          const changed = aliasesChanged || filtered.length !== exercises.length || filtered.some((v, i) => v !== exercises[i]);
           exercises = filtered;
           dataReady = true;
           if ((changed || legacyMasterMigrated) && !await saveData()) throw new Error('Не удалось завершить безопасное обновление данных.');
+          if (aliasesChanged) localStorage.setItem(EX_GROUP_KEY, JSON.stringify(exerciseGroups));
+          if (aliasesChanged) { localStorage.setItem(ARCHIVED_EX_KEY, JSON.stringify(archivedExercises)); }
         }
         dataLoadFailed = false; dataReady = true;
         await loadTheme();
@@ -3075,7 +3142,8 @@
       addBlock.style.border = '1px solid var(--border-color)';
       addBlock.innerHTML = `
         <div style="font-size:0.75rem; font-weight:bold; color:var(--accent); margin-bottom:6px;">+ Добавить забытый подход</div>
-        <select id="cal-add-ex" style="font-size:0.8rem; margin-bottom:6px;"></select>
+        <button type="button" id="cal-add-ex-open" class="btn-step" onclick="openCalendarExercisePicker()" style="width:100%;text-align:left;font-size:.8rem;margin-bottom:6px;padding:10px;">Выбрать упражнение…</button>
+        <select id="cal-add-ex" aria-hidden="true" tabindex="-1"></select>
         <div class="row" style="margin-bottom:4px;">
           <div>
             <label style="font-size:0.65rem;">Вес (кг)</label>
@@ -3100,12 +3168,11 @@
 
       const exSelect = document.getElementById('cal-add-ex');
       if (exSelect) {
-        exercises.filter(ex => !archivedExercises.includes(ex)).forEach(ex => {
-          const opt = document.createElement('option');
-          opt.value = ex;
-          opt.textContent = ex;
-          exSelect.appendChild(opt);
+        const available = exercises.filter(ex => !archivedExercises.includes(ex));
+        available.forEach(ex => {
+          const opt = document.createElement('option'); opt.value = ex; opt.textContent = ex; exSelect.appendChild(opt);
         });
+        if (available.length) { exSelect.value = available[0]; const openBtn = document.getElementById('cal-add-ex-open'); if (openBtn) openBtn.textContent = available[0]; }
       }
     }
 
@@ -3186,6 +3253,46 @@
       document.body.classList.remove('keyboard-open');
       const panel=document.getElementById('calendar-day-details'); if(panel) panel.scrollIntoView({behavior:'smooth',block:'nearest'});
     }
+
+    function openCalendarExercisePicker() {
+      const modal = document.getElementById('calendar-exercise-picker');
+      const search = document.getElementById('calendar-exercise-search');
+      if (!modal) return;
+      renderCalendarExercisePickerList('');
+      modal.classList.add('active');
+      document.body.style.overflow = 'hidden';
+      if (search) search.value = '';
+    }
+
+    function closeCalendarExercisePicker() {
+      document.getElementById('calendar-exercise-picker')?.classList.remove('active');
+      document.body.style.overflow = '';
+    }
+
+    function renderCalendarExercisePickerList(query) {
+      const list = document.getElementById('calendar-exercise-picker-list');
+      if (!list) return;
+      const q = String(query || '').trim().toLocaleLowerCase('ru');
+      const items = exercises.filter(ex => !archivedExercises.includes(ex) && (!q || ex.toLocaleLowerCase('ru').includes(q)));
+      list.replaceChildren();
+      if (!items.length) { const empty = document.createElement('div'); empty.textContent = 'Ничего не найдено'; empty.style.cssText = 'padding:14px;text-align:center;color:var(--text-muted);font-size:.8rem;'; list.appendChild(empty); return; }
+      items.forEach(ex => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'calendar-exercise-option'; button.textContent = ex;
+        button.addEventListener('click', () => {
+          const select = document.getElementById('cal-add-ex');
+          const openBtn = document.getElementById('cal-add-ex-open');
+          if (select) select.value = ex;
+          if (openBtn) openBtn.textContent = ex;
+          closeCalendarExercisePicker(); triggerHaptic();
+        });
+        list.appendChild(button);
+      });
+    }
+
+    document.addEventListener('input', event => {
+      if (event.target?.id === 'calendar-exercise-search') renderCalendarExercisePickerList(event.target.value);
+    });
 
     async function addSetToDate(dateStr) {
       triggerHaptic();
@@ -4588,12 +4695,7 @@
     let garminImportInProgress = false;
     let garminAutoTimer = null;
 
-    function normalizeGarminExerciseName(name) {
-      const n = String(name || '').trim().toLowerCase().replace(/ё/g, 'е');
-      if (n === 'жим груди в блоке' || n === 'жим в тросовом тренажере') return 'Жим в тросовом тренажере';
-      if (n === 'вертикальный жим штанги на плечи' || n === 'вертикальные жимы штанги на плечи') return 'Жим штанги от плеч';
-      return String(name || '').trim();
-    }
+    function normalizeGarminExerciseName(name) { return canonicalExerciseName(name); }
 
     function buildGarminHistoryTemplate(beforeDate = '') {
       let valid = workoutLogs.filter(x => x && x.exercise && x.setType !== 'WARMUP' && isValidDateKey(x.dateStr));
