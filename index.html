@@ -1692,7 +1692,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.71";
+    const APP_VERSION = "v1.0.72";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -1745,7 +1745,16 @@
     function selectSetType(type) {
       triggerHaptic();
       currentSetType = type;
-      document.querySelectorAll('.set-type-btn').forEach(btn => {
+      document.querySelectorAll('#tab-workout .set-type-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.type === type);
+      });
+    }
+
+    let calendarSetType = 'WORK';
+    function selectCalendarSetType(type) {
+      triggerHaptic();
+      calendarSetType = type;
+      document.querySelectorAll('#calendar-set-type-selector .set-type-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.type === type);
       });
     }
@@ -2614,7 +2623,7 @@
     function isPersonalRecord(exercise, weight, reps, setType) {
       if (setType === 'WARMUP') return false;
       const current1RM = calculate1RM(weight, reps);
-      const exerciseLogs = workoutLogs.filter(l => l.exercise === exercise && l.setType !== 'WARMUP' && Number.isFinite(Number(l.weight)) && Number.isFinite(Number(l.reps)));
+      const exerciseLogs = workoutLogs.filter(l => l.exercise === exercise && l.source !== 'garmin' && l.setType !== 'WARMUP' && Number.isFinite(Number(l.weight)) && Number.isFinite(Number(l.reps)));
       if (exerciseLogs.length === 0) return true;
       const maxExisting1RM = Math.max(...exerciseLogs.map(l => calculate1RM(Number(l.weight), Number(l.reps))));
       return current1RM > maxExisting1RM;
@@ -2630,7 +2639,8 @@
           return (ta || 0) - (tb || 0) || Number(a.id) - Number(b.id);
         });
         logs.forEach(log => {
-          if (log.setType === 'WARMUP') {
+          // Garmin импортирует подходы для истории, но не присваивает личные рекорды.
+          if (log.source === 'garmin' || log.setType === 'WARMUP' || log.activityType === 'CARDIO') {
             log.isPR = false;
             return;
           }
@@ -3135,44 +3145,53 @@
 
 
       const addBlock = document.createElement('div');
+      addBlock.className = 'card';
       addBlock.style.marginTop = '12px';
-      addBlock.style.padding = '8px';
-      addBlock.style.background = 'var(--input-bg)';
-      addBlock.style.borderRadius = '8px';
-      addBlock.style.border = '1px solid var(--border-color)';
       addBlock.innerHTML = `
-        <div style="font-size:0.75rem; font-weight:bold; color:var(--accent); margin-bottom:6px;">+ Добавить забытый подход</div>
-        <button type="button" id="cal-add-ex-open" class="btn-step" onclick="openCalendarExercisePicker()" style="width:100%;text-align:left;font-size:.8rem;margin-bottom:6px;padding:10px;">Выбрать упражнение…</button>
-        <select id="cal-add-ex" aria-hidden="true" tabindex="-1"></select>
-        <div class="row" style="margin-bottom:4px;">
+        <h2>Добавить забытый подход</h2>
+        <label for="cal-add-ex-open">Тренажер / Упражнение</label>
+        <button type="button" id="cal-add-ex-open" class="btn-step" onclick="openCalendarExercisePicker()" style="width:100%;text-align:left;font-size:.8rem;margin-bottom:8px;padding:10px;">Выбрать упражнение…</button>
+        <select id="cal-add-ex" aria-hidden="true" tabindex="-1" style="display:none;"></select>
+        <label>Тип подхода</label>
+        <div id="calendar-set-type-selector" class="set-type-selector">
+          <button type="button" class="set-type-btn active" data-type="WORK" onclick="selectCalendarSetType('WORK')">Рабочий</button>
+          <button type="button" class="set-type-btn" data-type="WARMUP" onclick="selectCalendarSetType('WARMUP')">Разминка</button>
+          <button type="button" class="set-type-btn" data-type="DROP" onclick="selectCalendarSetType('DROP')">Дропсет</button>
+        </div>
+        <div class="row">
           <div>
-            <label style="font-size:0.65rem;">Вес (кг)</label>
-            <input type="number" id="cal-add-weight" placeholder="0" step="0.5" style="font-size:0.8rem; margin-bottom:4px;">
+            <label>Вес (кг)</label>
+            <input type="number" id="cal-add-weight" placeholder="0" step="0.5" enterkeyhint="next" inputmode="decimal">
             <div class="quick-adjust">
               <button class="btn-step" onclick="adjustValue('cal-add-weight', -2.5)">-2.5</button>
               <button class="btn-step" onclick="adjustValue('cal-add-weight', 2.5)">+2.5</button>
             </div>
           </div>
           <div>
-            <label style="font-size:0.65rem;">Повторения</label>
-            <input type="number" id="cal-add-reps" placeholder="0" style="font-size:0.8rem; margin-bottom:4px;">
+            <label>Повторения</label>
+            <input type="number" id="cal-add-reps" placeholder="0" enterkeyhint="done" inputmode="numeric">
             <div class="quick-adjust">
               <button class="btn-step" onclick="adjustValue('cal-add-reps', -1)">-1</button>
               <button class="btn-step" onclick="adjustValue('cal-add-reps', 1)">+1</button>
             </div>
           </div>
         </div>
-        <div style="display:flex;gap:6px;margin-top:5px;"><button class="btn-primary" onclick="addSetToDate('${dateStr}')" style="flex:1;padding:8px;font-size:0.78rem;">Добавить в историю</button></div>
+        <button class="btn-primary" onclick="addSetToDate('${dateStr}')">Добавить в историю</button>
       `;
       container.appendChild(addBlock);
 
+      calendarSetType = 'WORK';
       const exSelect = document.getElementById('cal-add-ex');
       if (exSelect) {
         const available = exercises.filter(ex => !archivedExercises.includes(ex));
         available.forEach(ex => {
           const opt = document.createElement('option'); opt.value = ex; opt.textContent = ex; exSelect.appendChild(opt);
         });
-        if (available.length) { exSelect.value = available[0]; const openBtn = document.getElementById('cal-add-ex-open'); if (openBtn) openBtn.textContent = available[0]; }
+        if (available.length) {
+          exSelect.value = available[0];
+          const openBtn = document.getElementById('cal-add-ex-open');
+          if (openBtn) openBtn.textContent = available[0];
+        }
       }
     }
 
@@ -3311,7 +3330,8 @@
         return;
       }
 
-      const isPR = isPersonalRecord(exercise, weight, reps, 'WORK');
+      const setType = calendarSetType || 'WORK';
+      const isPR = isPersonalRecord(exercise, weight, reps, setType);
       const newLog = {
         id: makeSetId(),
         dateStr: dateStr,
@@ -3319,7 +3339,7 @@
         exercise,
         weight,
         reps,
-        setType: 'WORK',
+        setType,
         isPR
       };
 
