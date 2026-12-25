@@ -189,12 +189,13 @@
     #exercise-note-modal.active { display:flex; }
     #exercise-note-modal .note-modal-card { width:100%; max-width:520px; max-height:88dvh; overflow:auto; background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:18px; padding:16px 16px calc(18px + env(safe-area-inset-bottom)); }
     #exercise-note-text { min-height:110px; resize:vertical; }
-    #calendar-exercise-picker { position:fixed; inset:0; z-index:10100; display:none; align-items:flex-end; justify-content:center; padding:10px; background:rgba(0,0,0,.72); }
-    #calendar-exercise-picker.active { display:flex; }
-    #calendar-exercise-picker .picker-card { width:100%; max-width:520px; max-height:82dvh; display:flex; flex-direction:column; gap:9px; overflow:hidden; background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:18px; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); }
-    #calendar-exercise-picker-list { overflow-y:auto; min-height:0; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:5px; }
-    .calendar-exercise-option { width:100%; text-align:left; padding:11px 12px; border:1px solid var(--border-color); border-radius:9px; background:var(--input-bg); color:var(--text-main); font-size:.82rem; }
-    #cal-add-ex { display:none !important; }
+    #exercise-picker-modal { position:fixed; inset:0; z-index:10100; display:none; align-items:flex-end; justify-content:center; padding:10px; background:rgba(0,0,0,.72); }
+    #exercise-picker-modal.active { display:flex; }
+    #exercise-picker-modal .picker-card { width:100%; max-width:520px; max-height:82dvh; display:flex; flex-direction:column; gap:9px; overflow:hidden; background:var(--card-bg); color:var(--text-main); border:1px solid var(--border-color); border-radius:18px; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); }
+    #exercise-picker-list { overflow-y:auto; min-height:0; -webkit-overflow-scrolling:touch; display:flex; flex-direction:column; gap:5px; }
+    .exercise-picker-option { width:100%; text-align:left; padding:11px 12px; border:1px solid var(--border-color); border-radius:9px; background:var(--input-bg); color:var(--text-main); font-size:.82rem; }
+    .exercise-picker-trigger { display:block; width:100%; min-height:42px; text-align:left; font-size:.82rem; margin:0 0 8px; padding:10px 12px; white-space:normal; }
+    #exercise-select, #cal-add-ex { display:none !important; }
 
     .modal-card {
       background: var(--card-bg);
@@ -1182,11 +1183,11 @@
       <div class="version-info" id="app-version-display">Версия приложения: v1.0.48</div>
     </div>
   </div>
-  <div id="calendar-exercise-picker" onclick="if(event.target===this)closeCalendarExercisePicker()">
+  <div id="exercise-picker-modal" onclick="if(event.target===this)closeExercisePicker()">
     <div class="picker-card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>Выберите упражнение</strong><button class="btn-close" onclick="closeCalendarExercisePicker()" aria-label="Закрыть">×</button></div>
-      <input id="calendar-exercise-search" type="search" placeholder="Поиск упражнения…" autocomplete="off">
-      <div id="calendar-exercise-picker-list"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><strong>Выберите упражнение</strong><button class="btn-close" onclick="closeExercisePicker()" aria-label="Закрыть">×</button></div>
+      <input id="exercise-picker-search" type="search" placeholder="Поиск упражнения…" autocomplete="off">
+      <div id="exercise-picker-list"></div>
     </div>
   </div>
 
@@ -1248,8 +1249,9 @@
 
       <div class="card">
         <h2>Запись подхода</h2>
-        <label for="exercise-select">Тренажер / Упражнение</label>
-        <select id="exercise-select" onchange="onExerciseChange()"></select>
+        <label for="exercise-select-open">Тренажер / Упражнение</label>
+        <button type="button" id="exercise-select-open" class="btn-step exercise-picker-trigger" onclick="openExercisePicker('exercise-select')">Выбрать упражнение…</button>
+        <select id="exercise-select" onchange="onExerciseChange()" aria-hidden="true" tabindex="-1"></select>
         <div id="last-workout-info" style="font-size: 0.75rem; color: var(--accent); margin-bottom: 8px; font-weight: 600;"></div>
         
         <label>Тип подхода</label>
@@ -1692,7 +1694,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.72";
+    const APP_VERSION = "v1.0.73";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -2571,6 +2573,8 @@
         ? previousExercise
         : (listToRender[0] || '');
       if (exerciseToRestore) select.value = exerciseToRestore;
+      const pickerButton = document.getElementById('exercise-select-open');
+      if (pickerButton) pickerButton.textContent = exerciseToRestore || 'Выбрать упражнение…';
       if (exerciseToRestore) localStorage.setItem(ACTIVE_EXERCISE_KEY, exerciseToRestore);
       onExerciseChange();
     }
@@ -2591,6 +2595,8 @@
       if (!select) return;
       const selected = select.value;
       if (selected) localStorage.setItem(ACTIVE_EXERCISE_KEY, selected);
+      const pickerButton = document.getElementById('exercise-select-open');
+      if (pickerButton && selected) pickerButton.textContent = selected;
       const lastLogs = workoutLogs.filter(log => log.exercise === selected && log.setType !== 'WARMUP');
       const infoBox = document.getElementById('last-workout-info');
       
@@ -3150,7 +3156,7 @@
       addBlock.innerHTML = `
         <h2>Добавить забытый подход</h2>
         <label for="cal-add-ex-open">Тренажер / Упражнение</label>
-        <button type="button" id="cal-add-ex-open" class="btn-step" onclick="openCalendarExercisePicker()" style="width:100%;text-align:left;font-size:.8rem;margin-bottom:8px;padding:10px;">Выбрать упражнение…</button>
+        <button type="button" id="cal-add-ex-open" class="btn-step exercise-picker-trigger" onclick="openExercisePicker('cal-add-ex')">Выбрать упражнение…</button>
         <select id="cal-add-ex" aria-hidden="true" tabindex="-1" style="display:none;"></select>
         <label>Тип подхода</label>
         <div id="calendar-set-type-selector" class="set-type-selector">
@@ -3273,44 +3279,70 @@
       const panel=document.getElementById('calendar-day-details'); if(panel) panel.scrollIntoView({behavior:'smooth',block:'nearest'});
     }
 
-    function openCalendarExercisePicker() {
-      const modal = document.getElementById('calendar-exercise-picker');
-      const search = document.getElementById('calendar-exercise-search');
+    let exercisePickerTargetId = 'exercise-select';
+
+    function openExercisePicker(targetId) {
+      const modal = document.getElementById('exercise-picker-modal');
+      const search = document.getElementById('exercise-picker-search');
       if (!modal) return;
-      renderCalendarExercisePickerList('');
+      exercisePickerTargetId = targetId || 'exercise-select';
+      if (search) search.value = '';
+      renderExercisePickerList('');
       modal.classList.add('active');
       document.body.style.overflow = 'hidden';
-      if (search) search.value = '';
+      setTimeout(() => search?.focus(), 80);
     }
 
-    function closeCalendarExercisePicker() {
-      document.getElementById('calendar-exercise-picker')?.classList.remove('active');
+    function closeExercisePicker() {
+      document.getElementById('exercise-picker-modal')?.classList.remove('active');
       document.body.style.overflow = '';
     }
 
-    function renderCalendarExercisePickerList(query) {
-      const list = document.getElementById('calendar-exercise-picker-list');
+    function renderExercisePickerList(query) {
+      const list = document.getElementById('exercise-picker-list');
       if (!list) return;
       const q = String(query || '').trim().toLocaleLowerCase('ru');
-      const items = exercises.filter(ex => !archivedExercises.includes(ex) && (!q || ex.toLocaleLowerCase('ru').includes(q)));
+      const target = document.getElementById(exercisePickerTargetId);
+      let available = exercises.filter(ex => !archivedExercises.includes(ex));
+      // Во вкладке «Зал» сохраняем фильтр выбранного шаблона.
+      if (exercisePickerTargetId === 'exercise-select' && target) {
+        const visible = Array.from(target.options).map(option => option.value);
+        available = available.filter(ex => visible.includes(ex));
+      }
+      const items = available.filter(ex => !q || ex.toLocaleLowerCase('ru').includes(q));
       list.replaceChildren();
-      if (!items.length) { const empty = document.createElement('div'); empty.textContent = 'Ничего не найдено'; empty.style.cssText = 'padding:14px;text-align:center;color:var(--text-muted);font-size:.8rem;'; list.appendChild(empty); return; }
+      if (!items.length) {
+        const empty = document.createElement('div');
+        empty.textContent = 'Ничего не найдено';
+        empty.style.cssText = 'padding:14px;text-align:center;color:var(--text-muted);font-size:.8rem;';
+        list.appendChild(empty);
+        return;
+      }
       items.forEach(ex => {
         const button = document.createElement('button');
-        button.type = 'button'; button.className = 'calendar-exercise-option'; button.textContent = ex;
+        button.type = 'button';
+        button.className = 'exercise-picker-option';
+        button.textContent = ex;
+        if (target?.value === ex) button.setAttribute('aria-current', 'true');
         button.addEventListener('click', () => {
-          const select = document.getElementById('cal-add-ex');
-          const openBtn = document.getElementById('cal-add-ex-open');
-          if (select) select.value = ex;
-          if (openBtn) openBtn.textContent = ex;
-          closeCalendarExercisePicker(); triggerHaptic();
+          if (target) target.value = ex;
+          if (exercisePickerTargetId === 'exercise-select') {
+            const openBtn = document.getElementById('exercise-select-open');
+            if (openBtn) openBtn.textContent = ex;
+            onExerciseChange();
+          } else {
+            const openBtn = document.getElementById('cal-add-ex-open');
+            if (openBtn) openBtn.textContent = ex;
+          }
+          closeExercisePicker();
+          triggerHaptic();
         });
         list.appendChild(button);
       });
     }
 
     document.addEventListener('input', event => {
-      if (event.target?.id === 'calendar-exercise-search') renderCalendarExercisePickerList(event.target.value);
+      if (event.target?.id === 'exercise-picker-search') renderExercisePickerList(event.target.value);
     });
 
     async function addSetToDate(dateStr) {

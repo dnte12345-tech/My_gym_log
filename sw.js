@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.72-calendar-entry-pr';
+const CACHE_NAME = 'lift-lab-cache-v1.0.73-shared-exercise-picker';
 const CACHE_PREFIX = 'lift-lab-cache-';
 const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js', './ai-coach-engine.js'];
 const OPTIONAL_ASSETS = [
