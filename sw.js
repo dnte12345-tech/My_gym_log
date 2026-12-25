@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lift-lab-cache-v1.0.69-garmin-auto-import';
+const CACHE_NAME = 'lift-lab-cache-v1.0.70-garmin-cardio';
 const CACHE_PREFIX = 'lift-lab-cache-';
 const CORE_ASSETS = ['./', './index.html', './liftlab-cloud-client.js', './cloud-config.js', './ai-coach-engine.js'];
 const OPTIONAL_ASSETS = [

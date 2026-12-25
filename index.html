@@ -1678,7 +1678,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.69";
+    const APP_VERSION = "v1.0.70";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -1952,14 +1952,17 @@
       return Array.isArray(value) && value.every(item => typeof item === 'string' && item.trim().length > 0);
     }
     function isValidWorkoutLogs(value) {
-      return Array.isArray(value) && value.every(log =>
-        log && typeof log === 'object' && !Array.isArray(log) &&
-        typeof log.exercise === 'string' && log.exercise.trim().length > 0 &&
-        Number.isFinite(Number(log.weight)) && Number(log.weight) >= 0 && Number(log.weight) <= 2000 &&
-        Number.isInteger(Number(log.reps)) && Number(log.reps) >= 1 && Number(log.reps) <= 1000 &&
-        isValidDateKey(log.dateStr) &&
-        (log.setType === undefined || ['WORK', 'WARMUP', 'DROP'].includes(log.setType))
-      );
+      return Array.isArray(value) && value.every(log => {
+        if (!log || typeof log !== 'object' || Array.isArray(log) ||
+            typeof log.exercise !== 'string' || !log.exercise.trim() || !isValidDateKey(log.dateStr) ||
+            (log.setType !== undefined && !['WORK', 'WARMUP', 'DROP'].includes(log.setType))) return false;
+        if (log.activityType === 'CARDIO') {
+          return log.setType === 'WARMUP' && Number.isFinite(Number(log.durationSec)) && Number(log.durationSec) > 0 &&
+            (log.weight === null || log.weight === undefined) && (log.reps === null || log.reps === undefined);
+        }
+        return Number.isFinite(Number(log.weight)) && Number(log.weight) >= 0 && Number(log.weight) <= 2000 &&
+          Number.isInteger(Number(log.reps)) && Number(log.reps) >= 1 && Number(log.reps) <= 1000;
+      });
     }
     function isValidTemplates(value) {
       return Array.isArray(value) && value.every(tpl =>
@@ -2746,21 +2749,25 @@
         sets.forEach((set, index) => {
           const row = document.createElement('div');
           const isWarmup = set.setType === 'WARMUP';
+          const isCardio = set.activityType === 'CARDIO';
           const isDrop = set.setType === 'DROP';
 
           row.className = `set-item-row ${isWarmup ? 'warmup-row' : ''}`;
-          const oneRM = calculate1RM(set.weight, set.reps);
+          const oneRM = isCardio ? null : calculate1RM(set.weight, set.reps);
 
           let badgeHtml = '';
-          if (isWarmup) badgeHtml = '<span class="type-badge warmup">Разминка</span>';
+          if (isCardio) badgeHtml = '<span class="type-badge warmup">Кардио · разминка</span>';
+          else if (isWarmup) badgeHtml = '<span class="type-badge warmup">Разминка</span>';
           else if (isDrop) badgeHtml = '<span class="type-badge drop">Дроп</span>';
 
+          const detailText = isCardio
+            ? `<strong style="color: var(--accent);">${formatGarminDuration(set.durationSec)}</strong> · без веса`
+            : `Подход ${index + 1}: <strong style="color: var(--accent);">${set.weight} кг</strong> × ${set.reps} повт. ${!isWarmup ? `<span style="font-size:0.7rem; color:var(--text-muted);">(1RM: ${oneRM}кг)</span>` : ''}`;
           row.innerHTML = `
-            <span>${badgeHtml}Подход ${index + 1}: <strong style="color: var(--accent);">${set.weight} кг</strong> × ${set.reps} повт. ${!isWarmup ? `<span style="font-size:0.7rem; color:var(--text-muted);">(1RM: ${oneRM}кг)</span>` : ''} ${set.isPR ? '<span class="pr-badge">PR</span>' : ''}</span>
+            <span>${badgeHtml}${detailText} ${set.isPR ? '<span class="pr-badge">PR</span>' : ''}</span>
             <div style="display:flex; gap:4px; align-items:center;">
-              <button class="btn-step" onclick="openSetEditor('${String(set.id)}', '${set.dateStr}')" title="Редактировать подход" style="padding:2px 7px;">✏️</button>
-              <button class="btn-step" onclick="duplicateSet(${set.weight}, ${set.reps}, '${set.exercise}', '${set.setType || 'WORK'}')" title="Быстрый повтор" style="padding:2px 6px;">⧉</button>
-              <button class="btn-close" onclick="deleteSet(${set.id})" title="Удалить подход">&times;</button>
+              ${!isCardio ? `<button class="btn-step" onclick="openSetEditor('${String(set.id)}', '${set.dateStr}')" title="Редактировать подход" style="padding:2px 7px;">✏️</button><button class="btn-step" onclick="duplicateSet(${set.weight}, ${set.reps}, '${set.exercise}', '${set.setType || 'WORK'}')" title="Быстрый повтор" style="padding:2px 6px;">⧉</button>` : ''}
+              <button class="btn-close" onclick="deleteSet('${String(set.id)}')" title="Удалить запись">&times;</button>
             </div>
           `;
           details.appendChild(row);
@@ -3019,16 +3026,18 @@
           sets.forEach((set, index) => {
             const row = document.createElement('div');
             const isWarmup = set.setType === 'WARMUP';
+            const isCardio = set.activityType === 'CARDIO';
             row.className = `set-item-row ${isWarmup ? 'warmup-row' : ''}`;
             
             let badgeHtml = '';
-            if (isWarmup) badgeHtml = '<span class="type-badge warmup">Разминка</span>';
+            if (isCardio) badgeHtml = '<span class="type-badge warmup">Кардио · разминка</span>';
+            else if (isWarmup) badgeHtml = '<span class="type-badge warmup">Разминка</span>';
             else if (set.setType === 'DROP') badgeHtml = '<span class="type-badge drop">Дроп</span>';
-
+            const detailText = isCardio ? `<strong style="color: var(--accent);">${formatGarminDuration(set.durationSec)}</strong> · без веса` : `Подход ${index + 1}: <strong style="color: var(--accent);">${set.weight} кг</strong> × ${set.reps} повт.`;
             row.innerHTML = `
-              <span>${badgeHtml}Подход ${index + 1}: <strong style="color: var(--accent);">${set.weight} кг</strong> × ${set.reps} повт. ${set.isPR ? '<span class="pr-badge">PR</span>' : ''}</span>
+              <span>${badgeHtml}${detailText} ${set.isPR ? '<span class="pr-badge">PR</span>' : ''}</span>
               <div style="display:flex; gap:4px; align-items:center;">
-                <button class="btn-step" onclick="openSetEditor('${String(set.id)}', '${dateStr}')" title="Редактировать подход" style="padding:2px 6px;">✏️</button>
+                ${!isCardio ? `<button class="btn-step" onclick="openSetEditor('${String(set.id)}', '${dateStr}')" title="Редактировать подход" style="padding:2px 6px;">✏️</button>` : ''}
                 <button class="btn-close" onclick="deleteSetFromCalendar('${String(set.id)}', '${dateStr}')" title="Удалить">&times;</button>
               </div>
             `;
@@ -4634,6 +4643,78 @@
       return clean.map((x,i)=>({exercise:x.exercise,count:counts[i]}));
     }
 
+    function formatGarminDuration(seconds) {
+      const total = Math.max(0, Math.round(Number(seconds) || 0));
+      const minutes = Math.floor(total / 60);
+      const remainder = total % 60;
+      return `${minutes}:${String(remainder).padStart(2, '0')}`;
+    }
+
+    function getGarminCardioLog(activityId, result) {
+      const warmup = result && result.cardioWarmup;
+      if (!warmup || !(Number(warmup.durationSec) > 0)) return null;
+      const baseTime = Date.parse(result.startTime || (result.dateStr + 'T12:00:00')) || Date.now();
+      return {
+        id:'garmin_' + activityId + '_cardio_' + String(warmup.messageIndex || 0),
+        dateStr:result.dateStr,
+        timestamp:new Date(baseTime).toISOString(),
+        exercise:String(warmup.exercise || 'Кардио-разминка'),
+        weight:null, reps:null, setType:'WARMUP', activityType:'CARDIO',
+        durationSec:Number(warmup.durationSec), isPR:false, source:'garmin',
+        garminActivityId:activityId, garminMessageIndex:Number(warmup.messageIndex || 0)
+      };
+    }
+
+    // Lock the one-time correction to the most recent 24-set Garmin activity already present at upgrade time.
+    function getGarminRepairTarget() {
+      const targetKey = `lift_lab_garmin_repair_target_v170_${userId}`;
+      const saved = localStorage.getItem(targetKey);
+      if (saved) return saved;
+      const counts = {};
+      workoutLogs.filter(x => x && x.source === 'garmin' && x.garminActivityId && x.activityType !== 'CARDIO')
+        .forEach(x => { const id = String(x.garminActivityId); counts[id] = (counts[id] || 0) + 1; });
+      const candidate = Object.keys(counts).filter(id => counts[id] === 24)
+        .sort((a,b) => {
+          const la = workoutLogs.filter(x => String(x.garminActivityId) === a).sort((x,y) => String(y.timestamp||'').localeCompare(String(x.timestamp||'')))[0];
+          const lb = workoutLogs.filter(x => String(x.garminActivityId) === b).sort((x,y) => String(y.timestamp||'').localeCompare(String(x.timestamp||'')))[0];
+          return String(lb?.timestamp || '').localeCompare(String(la?.timestamp || ''));
+        })[0] || '';
+      if (candidate) localStorage.setItem(targetKey, candidate);
+      return candidate;
+    }
+
+    // One-time correction for the already imported test workout, using the user's confirmed mapping.
+    function repairConfirmedGarminWorkout(activityId, result) {
+      if (String(activityId) !== String(getGarminRepairTarget())) return false;
+      const migrationKey = `lift_lab_garmin_repaired_v170_${userId}_${activityId}`;
+      if (localStorage.getItem(migrationKey)) return false;
+      const existing = workoutLogs.filter(x => String(x.garminActivityId || '') === String(activityId) && x.source === 'garmin')
+        .filter(x => x.activityType !== 'CARDIO')
+        .sort((a,b) => Number(a.garminMessageIndex || 0) - Number(b.garminMessageIndex || 0));
+      if (existing.length !== 24) return false;
+      const groups = [
+        ['Подтягивания с отягощением',4],
+        ['Тяга на блоке к поясу сидя',4],
+        ['Сгибание рук со штангой на бицепс',4],
+        ['Жим ногами',4],
+        ['Сгибание + жим гантели одной рукой хватом «молоток»',4],
+        ['Пуловер с Z-штангой',4]
+      ];
+      let index = 0;
+      groups.forEach(([exercise,count]) => {
+        for (let i=0;i<count;i++,index++) {
+          existing[index].exercise = exercise;
+          if (!exercises.includes(exercise)) exercises.push(exercise);
+        }
+      });
+      const cardio = getGarminCardioLog(activityId, result);
+      if (cardio && !workoutLogs.some(x => String(x.id) === cardio.id)) {
+        workoutLogs.push(cardio);
+        if (!exercises.includes(cardio.exercise)) exercises.push(cardio.exercise);
+      }
+      return true;
+    }
+
     async function syncGarminAutomatically({silent=true} = {}) {
       if (garminImportInProgress || !dataReady || dataLoadFailed) return;
       const url = String(window.LIFT_LAB_CLOUD_URL || '').trim();
@@ -4648,9 +4729,12 @@
       garminImportInProgress = true;
       try {
         const imported = JSON.parse(localStorage.getItem(GARMIN_IMPORTED_KEY) || '[]');
+        const repairTargetId = getGarminRepairTarget();
+        const pendingRepairIds = new Set(repairTargetId && !localStorage.getItem(`lift_lab_garmin_repaired_v170_${userId}_${repairTargetId}`) ? [repairTargetId] : []);
+        const importedForRequest = imported.filter(id => !pendingRepairIds.has(String(id)));
         const response = await fetch(url, {
           method:'POST', redirect:'follow', headers:{'Content-Type':'text/plain;charset=UTF-8'},
-          body:JSON.stringify({initData:initData,action:'garmin_import',importedIds:imported})
+          body:JSON.stringify({initData:initData,action:'garmin_import',importedIds:importedForRequest})
         });
         if (!response.ok) throw new Error('HTTP_' + response.status);
         const result = await response.json();
@@ -4660,6 +4744,21 @@
         if (!activityId) throw new Error('GARMIN_ACTIVITY_ID_MISSING');
         const already = workoutLogs.some(x => String(x.garminActivityId || '') === activityId);
         if (already) {
+          const migrationKey = `lift_lab_garmin_repaired_v170_${userId}_${activityId}`;
+          if (!localStorage.getItem(migrationKey)) {
+            const beforeRepair = workoutLogs.map(x => ({...x}));
+            const beforeExercises = [...exercises];
+            const repaired = repairConfirmedGarminWorkout(activityId, result);
+            if (repaired) {
+              recalculatePersonalRecords();
+              if (!await saveData()) { workoutLogs = beforeRepair; exercises = beforeExercises; throw new Error('GARMIN_REPAIR_SAVE_FAILED'); }
+              localStorage.setItem(migrationKey, '1');
+              renderTodaySets();
+              if (typeof initOrUpdateCalendar === 'function') initOrUpdateCalendar();
+              say('Garmin: исправлена группировка 24 подходов и добавлена кардио-разминка.');
+              return;
+            }
+          }
           if (!imported.includes(activityId)) { imported.push(activityId); localStorage.setItem(GARMIN_IMPORTED_KEY,JSON.stringify(imported.slice(-100))); }
           say('Garmin: эта тренировка уже есть в истории'); return;
         }
@@ -4682,6 +4781,11 @@
             garminMessageIndex:Number(set.messageIndex)
           };
         });
+        const cardioLog = getGarminCardioLog(activityId, result);
+        if (cardioLog) {
+          newLogs.unshift(cardioLog);
+          if (!exercises.includes(cardioLog.exercise)) exercises.push(cardioLog.exercise);
+        }
         const before = workoutLogs;
         const beforeExercises = [...exercises];
         workoutLogs = workoutLogs.concat(newLogs);
@@ -4691,7 +4795,7 @@
         localStorage.setItem(GARMIN_IMPORTED_KEY,JSON.stringify([...new Set(imported)].slice(-100)));
         renderTodaySets();
         if (typeof initOrUpdateCalendar === 'function') initOrUpdateCalendar();
-        say(`Garmin: импортировано ${newLogs.length} подходов · ${result.dateStr}. Проверь упражнения и при необходимости исправь их.`);
+        say(`Garmin: импортировано ${rawSets.length} подходов${cardioLog ? ' и кардио-разминка' : ''} · ${result.dateStr}.`);
       } catch (error) {
         console.warn('Garmin auto-import:',error);
         say('Garmin: ошибка импорта (' + String(error.message || error) + ')');
