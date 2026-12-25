@@ -1694,7 +1694,7 @@
   </nav>
 
   <script>
-    const APP_VERSION = "v1.0.73";
+    const APP_VERSION = "v1.0.74";
 
     const AUTH_LOGIN = "admin";
     const AUTH_PASS = "1234";
@@ -1969,8 +1969,16 @@
     let loadInProgress = false;
     let lastSuccessfulSaveAt = 0;
     let cloudSyncInProgress = false;
+    let appInitialized = false;
+    let cloudSyncDebounceTimer = null;
+    let cloudSyncPollTimer = null;
+    let cloudSyncLastAttemptAt = 0;
     const CLOUD_LAST_SYNC_KEY = `lift_lab_cloud_last_sync${userId}`;
+    const CLOUD_LAST_ATTEMPT_KEY = `lift_lab_cloud_last_attempt${userId}`;
     const CLOUD_BOOTSTRAP_PENDING_KEY = `lift_lab_cloud_bootstrap_pending${userId}`;
+    const CLOUD_AUTO_SYNC_DELAY_MS = 8000;
+    const CLOUD_MIN_AUTO_INTERVAL_MS = 2 * 60 * 1000;
+    const CLOUD_REMOTE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
     const MASTER_STORAGE_KEYS = [PRIMARY_KEY_EX, PRIMARY_KEY_LOGS, PRIMARY_KEY_TPL, PRIMARY_KEY_BODY];
 
     function kbdzStorageKey(dateStr) { return `gym_kbdz_${dateStr}${userId}`; }
@@ -2161,6 +2169,7 @@
         keys.forEach(key => { previous[key] = localStorage.getItem(key); });
         for (let i = 0; i < keys.length; i++) await localStore.setItem(keys[i], values[i]);
         lastSuccessfulSaveAt = Date.now();
+        scheduleCloudSyncAfterSave();
         return true;
       } catch (e) {
         Object.entries(previous).forEach(([key, value]) => {
@@ -2182,10 +2191,16 @@
         if (dataReady && !dataLoadFailed) saveData();
       } else {
         updateLastActivity();
-        if (dataReady && !dataLoadFailed) syncGarminAutomatically({silent:true});
+        if (dataReady && !dataLoadFailed) {
+          syncGarminAutomatically({silent:true});
+          scheduleCloudSyncAfterSave();
+        }
         // Не перечитываем и не перерисовываем данные при возврате из фона:
         // это могло сбросить введённые, но ещё не сохранённые значения форм.
       }
+    });
+    window.addEventListener('online', () => {
+      if (dataReady && !dataLoadFailed) scheduleCloudSyncAfterSave();
     });
     window.addEventListener('pagehide', () => {
       if (dataReady && !dataLoadFailed) { persistWorkoutDraft(); saveData(); }
@@ -4297,7 +4312,10 @@
         weight: document.getElementById('user-weight')?.value || '',
         activity: document.getElementById('user-activity')?.value || '1.3'
       };
-      try { localStorage.setItem(NUTRITION_PROFILE_KEY, JSON.stringify(profile)); } catch (e) { console.warn('Не удалось сохранить профиль питания', e); }
+      try {
+        localStorage.setItem(NUTRITION_PROFILE_KEY, JSON.stringify(profile));
+        scheduleCloudSyncAfterSave();
+      } catch (e) { console.warn('Не удалось сохранить профиль питания', e); }
     }
 
     function loadNutritionProfile() {
@@ -4558,6 +4576,7 @@
       };
       saveNutritionProfile();
       await localStore.setItem(kbdzStorageKey(selectedDate), JSON.stringify(data));
+      scheduleCloudSyncAfterSave();
       const label=document.getElementById('kbdz-selected-date-label');
       if (label) label.textContent=`Запись сохранена: ${formatKBDZDate(selectedDate)}`;
       calculateWeeklyBalance();
@@ -4660,7 +4679,10 @@
     }
 
     function recordCloudSyncSuccess() {
-      localStorage.setItem(CLOUD_LAST_SYNC_KEY, new Date().toISOString());
+      const now = Date.now();
+      localStorage.setItem(CLOUD_LAST_SYNC_KEY, new Date(now).toISOString());
+      localStorage.setItem(CLOUD_LAST_ATTEMPT_KEY, String(now));
+      cloudSyncLastAttemptAt = now;
       renderCloudSyncLast();
     }
 
@@ -4703,6 +4725,34 @@
       initOrUpdateCalendar();
     }
 
+    function scheduleCloudSyncAfterSave() {
+      if (!appInitialized || !dataReady || dataLoadFailed || cloudSyncInProgress) return;
+      if (!window.LiftLabCloudSync || typeof window.LiftLabCloudSync.sync !== 'function') return;
+      if (cloudSyncDebounceTimer) clearTimeout(cloudSyncDebounceTimer);
+      cloudSyncDebounceTimer = setTimeout(() => {
+        cloudSyncDebounceTimer = null;
+        const lastAttempt = Math.max(cloudSyncLastAttemptAt, Number(localStorage.getItem(CLOUD_LAST_ATTEMPT_KEY) || 0));
+        const wait = Math.max(0, CLOUD_MIN_AUTO_INTERVAL_MS - (Date.now() - lastAttempt));
+        if (wait > 0) {
+          cloudSyncDebounceTimer = setTimeout(() => {
+            cloudSyncDebounceTimer = null;
+            runCloudSync({ silent: true });
+          }, wait);
+        } else {
+          runCloudSync({ silent: true });
+        }
+      }, CLOUD_AUTO_SYNC_DELAY_MS);
+    }
+
+    function startCloudSyncPolling() {
+      if (cloudSyncPollTimer) clearInterval(cloudSyncPollTimer);
+      cloudSyncPollTimer = setInterval(() => {
+        if (!document.hidden && navigator.onLine && appInitialized && dataReady && !dataLoadFailed) {
+          scheduleCloudSyncAfterSave();
+        }
+      }, CLOUD_REMOTE_CHECK_INTERVAL_MS);
+    }
+
     async function runCloudSync({ silent = false } = {}) {
       if (cloudSyncInProgress) return { skipped: true };
       if (!dataReady || dataLoadFailed) {
@@ -4714,6 +4764,8 @@
         return { skipped: true };
       }
       cloudSyncInProgress = true;
+      cloudSyncLastAttemptAt = Date.now();
+      try { localStorage.setItem(CLOUD_LAST_ATTEMPT_KEY, String(cloudSyncLastAttemptAt)); } catch (_) {}
       const button = document.querySelector('#settings-pane-backup button[onclick="syncLiftLabCloud()"]');
       if (button) { button.disabled = true; button.textContent = 'Синхронизация…'; }
       try {
@@ -4744,6 +4796,8 @@
     }
 
     const GARMIN_IMPORTED_KEY = `lift_lab_garmin_imported${userId}`;
+    const GARMIN_NEXT_CHECK_KEY = `lift_lab_garmin_next_check${userId}`;
+    const GARMIN_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
     let garminImportInProgress = false;
     let garminAutoTimer = null;
 
@@ -4871,6 +4925,8 @@
 
     async function syncGarminAutomatically({silent=true} = {}) {
       if (garminImportInProgress || !dataReady || dataLoadFailed) return;
+      const nextAllowedAt = Number(localStorage.getItem(GARMIN_NEXT_CHECK_KEY) || 0);
+      if (nextAllowedAt > Date.now()) return;
       const url = String(window.LIFT_LAB_CLOUD_URL || '').trim();
       const status = document.getElementById('garmin-import-status');
       const say = message => { if (status) status.textContent = message; };
@@ -4881,6 +4937,9 @@
       const initData = tg && tg.initData;
       if (!initData || !userId) { say('Garmin: открой Lift Lab из Telegram'); return; }
       garminImportInProgress = true;
+      // Garmin Personal API does not publish a numeric quota. Fail closed: at most
+      // one automatic check per 24 hours, including app resumes/reopens.
+      localStorage.setItem(GARMIN_NEXT_CHECK_KEY, String(Date.now() + GARMIN_CHECK_INTERVAL_MS));
       try {
         const imported = JSON.parse(localStorage.getItem(GARMIN_IMPORTED_KEY) || '[]');
         const repairTargetId = getGarminRepairTarget();
@@ -4893,6 +4952,12 @@
         if (!response.ok) throw new Error('HTTP_' + response.status);
         const result = await response.json();
         if (!result || result.ok !== true) throw new Error(result && (result.detail || result.error) || 'GARMIN_IMPORT_FAILED');
+        if (result.rateLimited) {
+          const serverNextCheck = Number(result.nextCheckAt) || (Date.now() + GARMIN_CHECK_INTERVAL_MS);
+          localStorage.setItem(GARMIN_NEXT_CHECK_KEY, String(serverNextCheck));
+          say('Garmin: проверка уже выполнялась за последние 24 часа. Следующая — после ' + new Date(serverNextCheck).toLocaleString('ru-RU') + '.');
+          return;
+        }
         if (!result.found) { say('Garmin: новых силовых тренировок нет'); return; }
         const activityId = String(result.activityId || '');
         if (!activityId) throw new Error('GARMIN_ACTIVITY_ID_MISSING');
@@ -4951,16 +5016,33 @@
         if (typeof initOrUpdateCalendar === 'function') initOrUpdateCalendar();
         say(`Garmin: импортировано ${rawSets.length} подходов${cardioLog ? ' и кардио-разминка' : ''} · ${result.dateStr}.`);
       } catch (error) {
+        const message = String(error.message || error);
+        const rateLimited = /429|TOO.?MANY|RATE.?LIMIT|THROTTL/i.test(message);
+        // Rate-limit responses receive a 48-hour cooldown; other failures 6 hours.
+        localStorage.setItem(GARMIN_NEXT_CHECK_KEY, String(Date.now() + (rateLimited ? 48 : 24) * 60 * 60 * 1000));
         console.warn('Garmin auto-import:',error);
-        say('Garmin: ошибка импорта (' + String(error.message || error) + ')');
-        if (!silent && tg && tg.showAlert) tg.showAlert('Не удалось импортировать тренировку Garmin.\n' + String(error.message || error));
-      } finally { garminImportInProgress = false; }
+        say('Garmin: ошибка импорта (' + message + '). Повторная проверка отложена.');
+        if (!silent && tg && tg.showAlert) tg.showAlert('Не удалось импортировать тренировку Garmin.\n' + message);
+      } finally {
+        garminImportInProgress = false;
+        scheduleGarminAutoCheck();
+      }
+    }
+
+    function scheduleGarminAutoCheck() {
+      if (garminAutoTimer) clearTimeout(garminAutoTimer);
+      const url = String(window.LIFT_LAB_CLOUD_URL || '').trim();
+      if (!url || !/^https:\/\//i.test(url) || url.includes('PASTE_YOUR_') || !tg?.initData || !userId) return;
+      const nextAllowedAt = Number(localStorage.getItem(GARMIN_NEXT_CHECK_KEY) || 0);
+      const delay = Math.max(1000, nextAllowedAt - Date.now());
+      garminAutoTimer = setTimeout(() => {
+        if (!document.hidden) syncGarminAutomatically({silent:true});
+      }, delay);
     }
 
     function startGarminAutoImport() {
       syncGarminAutomatically({silent:true});
-      if (garminAutoTimer) clearInterval(garminAutoTimer);
-      garminAutoTimer = setInterval(() => { if (!document.hidden) syncGarminAutomatically({silent:true}); }, 4 * 60 * 1000);
+      scheduleGarminAutoCheck();
     }
 
     async function startCloudSyncOnOpen() {
@@ -4988,6 +5070,8 @@
           }
           const loaded = await loadData();
           if (!loaded) return;
+          appInitialized = true;
+          startCloudSyncPolling();
           localStorage.removeItem(CLOUD_BOOTSTRAP_PENDING_KEY);
           startGarminAutoImport();
           if (firstPull && Number(firstPull.pulled) > 0) {
@@ -5008,6 +5092,8 @@
 
       const loaded = await loadData();
       if (!loaded) return;
+      appInitialized = true;
+      startCloudSyncPolling();
       startGarminAutoImport();
       // На устройстве с существующими данными синхронизация идёт в фоне и не блокирует интерфейс.
       if (cloudAvailable) runCloudSync({ silent: true });
@@ -5056,34 +5142,6 @@
       triggerHaptic();
     }
 
-    async function syncLiftLabCloud() {
-      const status = document.getElementById('backup-status');
-      const button = document.querySelector('#settings-pane-backup button[onclick="syncLiftLabCloud()"]');
-      if (!dataReady || dataLoadFailed) {
-        setBackupStatus('Сначала дождитесь загрузки и проверки локальных данных.', true);
-        return;
-      }
-      if (!window.LiftLabCloudSync || typeof window.LiftLabCloudSync.sync !== 'function') {
-        setBackupStatus('Модуль облачной синхронизации не загружен.', true);
-        return;
-      }
-      if (button) { button.disabled = true; button.textContent = 'Синхронизация…'; }
-      try {
-        const result = await window.LiftLabCloudSync.sync();
-        if (result && result.conflict) {
-          setBackupStatus('Обнаружен конфликт изменений (' + (result.keys || []).length + '). Данные не перезаписаны. Не запускайте синхронизацию повторно до разбора конфликта.', true);
-          return;
-        }
-        setBackupStatus('Синхронизация завершена. Обновляю приложение…');
-        if (tg && tg.showAlert) tg.showAlert('Облачная синхронизация завершена. Приложение перезагрузится.');
-        setTimeout(() => location.reload(), 700);
-      } catch (error) {
-        console.error('Lift Lab cloud sync failed:', error);
-        setBackupStatus('Синхронизация не выполнена: ' + String(error.message || error) + '. Локальные данные не удалялись.', true);
-      } finally {
-        if (button) { button.disabled = false; button.textContent = '☁️ Синхронизировать с облаком'; }
-      }
-    }
 
     function exportBackup() {
       try {
